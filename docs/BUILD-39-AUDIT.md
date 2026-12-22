@@ -53,3 +53,12 @@ Prepare the first implementation increment for the Premium Noor roadmap. Content
 ## Current limitation
 
 This commit records the audit and implementation gate only. It does not claim that new content has been imported or that a new APK has been built. Build and device verification must follow code changes.
+
+## Implemented in this branch
+
+- Added `assets/data/hadith_selected.json` as a structured, bundled selection with stable IDs, Arabic text, collection, book, reference, narrator, category, source note, grading label and grading attribution.
+- Replaced the hard-coded hadith screen with a local-data library: search (including Arabic diacritic normalization), favorites, in-app source details and copy of text plus reference and grading attribution.
+- Added a Flutter test that checks required metadata, unique IDs, and explicit grading attribution.
+- Added the dataset to Flutter assets in `pubspec.yaml`.
+
+The library intentionally remains a small selection; it is not represented as a comprehensive hadith corpus. The grading label is explicitly attributed to inclusion in Sahih al-Bukhari rather than claiming fresh independent authentication.
