@@ -1,8 +1,11 @@
 // Noor preview foundation: UI, prayer calculation and device compass.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:adhan/adhan.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
@@ -113,36 +116,35 @@ class _HomePageState extends State<HomePage> {
   String tr(String ar, String en) => widget.arabic ? ar : en;
 
   Future<void> loadPrayerTimes() async {
+    if (loading) return;
     setState(() { loading = true; locationMessage = null; });
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        throw Exception(tr('يلزم السماح بالموقع لحساب المواقيت بدقة.', 'Location permission is needed for accurate prayer times.'));
+      if (!await Geolocator.isLocationServiceEnabled().timeout(const Duration(seconds: 5))) throw Exception(tr('فعّل خدمة الموقع GPS ثم اضغط تحديث.', 'Turn on device location services, then tap refresh.'));
+      var permission = await Geolocator.checkPermission().timeout(const Duration(seconds: 5));
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission().timeout(const Duration(seconds: 20));
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) throw Exception(tr('اسمح للتطبيق باستخدام الموقع من إعدادات الهاتف.', 'Allow location access in Android settings.'));
+      Position? resolved = await Geolocator.getLastKnownPosition();
+      if (resolved == null) {
+        final lat = widget.prefs.getDouble('latitude'), lon = widget.prefs.getDouble('longitude');
+        if (lat != null && lon != null) resolved = Position(latitude:lat,longitude:lon,timestamp:DateTime.now(),accuracy:1000,altitude:0,altitudeAccuracy:0,heading:0,headingAccuracy:0,speed:0,speedAccuracy:0);
       }
-      position = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium));
-      final coordinates = Coordinates(position!.latitude, position!.longitude);
-      final params = CalculationMethod.north_america.getParameters();
-      params.madhab = Madhab.shafi;
-      final now = DateTime.now();
-      final prayerTimes = PrayerTimes(coordinates, DateComponents.from(now), params);
-      times = {
-        Prayer.fajr: prayerTimes.fajr,
-        Prayer.sunrise: prayerTimes.sunrise,
-        Prayer.dhuhr: prayerTimes.dhuhr,
-        Prayer.asr: prayerTimes.asr,
-        Prayer.maghrib: prayerTimes.maghrib,
-        Prayer.isha: prayerTimes.isha,
-      };
-      await widget.prefs.setDouble('latitude', position!.latitude);
-      await widget.prefs.setDouble('longitude', position!.longitude);
-    } catch (e) {
-      locationMessage = e.toString().replaceFirst('Exception: ', '');
-    } finally {
-      if (mounted) setState(() { loading = false; });
-    }
+      try {
+        resolved = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy:LocationAccuracy.medium,timeLimit:Duration(seconds:12))).timeout(const Duration(seconds:15));
+      } on TimeoutException {
+        if (resolved == null) rethrow;
+        locationMessage = tr('تعذّر تحديث GPS؛ نعرض المواقيت حسب آخر موقع محفوظ.', 'GPS timed out; showing the last saved location.');
+      }
+      if (resolved == null) throw Exception(tr('لم يصل الهاتف إلى موقعك بعد. افتح GPS وحاول مجدداً.', 'No location fix yet. Enable GPS and retry.'));
+      position = resolved;
+      final params = CalculationMethod.egyptian.getParameters();
+      params.madhab = Madhhab.shafi;
+      final pt = PrayerTimes(Coordinates(resolved.latitude,resolved.longitude),DateComponents.from(DateTime.now()),params);
+      times = {Prayer.fajr:pt.fajr,Prayer.sunrise:pt.sunrise,Prayer.dhuhr:pt.dhuhr,Prayer.asr:pt.asr,Prayer.maghrib:pt.maghrib,Prayer.isha:pt.isha};
+      await widget.prefs.setDouble('latitude',resolved.latitude);
+      await widget.prefs.setDouble('longitude',resolved.longitude);
+    } catch(e) { locationMessage=e.toString().replaceFirst('Exception: ',''); }
+    finally { if(mounted) setState(()=>loading=false); }
   }
-
   String prayerName(Prayer p) {
     const ar = {Prayer.fajr:'الفجر', Prayer.sunrise:'الشروق', Prayer.dhuhr:'الظهر', Prayer.asr:'العصر', Prayer.maghrib:'المغرب', Prayer.isha:'العشاء'};
     const en = {Prayer.fajr:'Fajr', Prayer.sunrise:'Sunrise', Prayer.dhuhr:'Dhuhr', Prayer.asr:'Asr', Prayer.maghrib:'Maghrib', Prayer.isha:'Isha'};
@@ -285,110 +287,97 @@ class _Shortcut extends StatelessWidget {
 }
 
 class QuranPage extends StatefulWidget {
-  const QuranPage({super.key, required this.prefs, required this.arabic});
+  const QuranPage({super.key,required this.prefs,required this.arabic});
   final SharedPreferences prefs; final bool arabic;
-  @override
-  State<QuranPage> createState() => _QuranPageState();
+  @override State<QuranPage> createState()=>_QuranPageState();
 }
-class _QuranPageState extends State<QuranPage> {
-  final controller = TextEditingController();
-  @override
-  void initState() { super.initState(); controller.text = widget.prefs.getString('quran_bookmark') ?? ''; }
-  @override
-  void dispose() { controller.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20), children: [
-    PageHeader(title: widget.arabic ? 'المصحف الشريف' : 'The Holy Quran', subtitle: widget.arabic ? 'رحلة تدبّر وطمأنينة' : 'A journey of reflection and peace'),
-    Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), gradient: const LinearGradient(colors: [Color(0xFF174A40), Color(0xFF286D5B)])),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.menu_book_rounded, color: noorGold, size: 34),
-        const SizedBox(height: 14),
-        Text(widget.arabic ? 'وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا' : 'Recite the Quran with measured recitation', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text(widget.arabic ? 'احفظ موضع قراءتك للعودة إليه بسهولة.' : 'Save your reading position and return any time.', style: const TextStyle(color: Colors.white70)),
-      ]),
-    ),
-    const SizedBox(height: 22),
-    Text(widget.arabic ? 'موضع القراءة' : 'Reading position', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-    const SizedBox(height: 10),
-    TextField(controller: controller, decoration: InputDecoration(hintText: widget.arabic ? 'مثال: سورة البقرة، الآية 25' : 'e.g. Al-Baqarah, verse 25', prefixIcon: const Icon(Icons.bookmark_outline))),
-    const SizedBox(height: 10),
-    FilledButton(onPressed: () async { await widget.prefs.setString('quran_bookmark',controller.text); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.arabic ? 'تم حفظ موضع القراءة' : 'Reading position saved'))); }, child: Text(widget.arabic ? 'حفظ الموضع' : 'Save position')),
-    const SizedBox(height: 20),
-    const _NoticeCard(arabic: 'لم تُدمج قاعدة نص المصحف بعد. لن نعرض نصاً قرآنياً غير موثّق. هذه الواجهة جاهزة لربط مصدر مصحف موثوق ومرخّص مع الفهرس والتفسير والصوت.', english: 'The verified Quran text dataset has not been integrated yet. No unverified Quran text is displayed. This screen is ready for a licensed source, surah index, tafsir and audio.'),
-  ]);
-}
-
-class AdhkarItem {
-  const AdhkarItem(this.category, this.ar, this.en, this.count, this.source);
-  final String category, ar, en, source; final int count;
-}
-const adhkarItems = <AdhkarItem>[
-  AdhkarItem('morning', 'أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ', 'We have entered the morning and the dominion belongs to Allah. Praise is for Allah; none is worthy of worship but Allah alone.', 1, 'Sahih Muslim 2723'),
-  AdhkarItem('morning', 'اللَّهُمَّ بِكَ أَصْبَحْنَا وَبِكَ أَمْسَيْنَا وَبِكَ نَحْيَا وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ', 'O Allah, by You we enter the morning and evening, by You we live and die, and to You is the resurrection.', 1, 'Sunan Abi Dawud 5068'),
-  AdhkarItem('evening', 'أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ', 'We have entered the evening and the dominion belongs to Allah. Praise is for Allah; none is worthy of worship but Allah alone.', 1, 'Sahih Muslim 2723'),
-  AdhkarItem('after_prayer', 'أَسْتَغْفِرُ اللَّهَ', 'I seek the forgiveness of Allah.', 3, 'Sahih Muslim 591'),
-  AdhkarItem('after_prayer', 'اللَّهُمَّ أَنْتَ السَّلَامُ وَمِنْكَ السَّلَامُ تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ', 'O Allah, You are Peace and from You is peace. Blessed are You, Owner of majesty and honour.', 1, 'Sahih Muslim 591'),
-  AdhkarItem('sleep', 'بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا', 'In Your name, O Allah, I die and I live.', 1, 'Sahih al-Bukhari 6324'),
-  AdhkarItem('wakeup', 'الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ', 'Praise is for Allah who gave us life after causing us to die, and to Him is the resurrection.', 1, 'Sahih al-Bukhari 6312'),
-  AdhkarItem('tasbih', 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', 'Glory and praise be to Allah.', 100, 'Sahih al-Bukhari 6405'),
-];
-
-class AdhkarPage extends StatefulWidget {
-  const AdhkarPage({super.key, required this.prefs, required this.arabic});
-  final SharedPreferences prefs; final bool arabic;
-  @override
-  State<AdhkarPage> createState() => _AdhkarPageState();
-}
-class _AdhkarPageState extends State<AdhkarPage> {
-  String category = 'morning';
-  String tr(String ar, String en) => widget.arabic ? ar : en;
-  String categoryName(String c) => ({
-    'morning':tr('الصباح','Morning'),'evening':tr('المساء','Evening'),'after_prayer':tr('بعد الصلاة','After prayer'),
-    'sleep':tr('النوم','Before sleep'),'wakeup':tr('الاستيقاظ','On waking'),'tasbih':tr('التسبيح','Tasbih'),
-  })[c]!;
-  @override
-  Widget build(BuildContext context) {
-    final visible = adhkarItems.where((e) => e.category == category).toList();
-    return ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 28), children: [
-      PageHeader(title: tr('الأذكار والأدعية','Adhkar & Duas'), subtitle: tr('طمأنينة القلب في كل وقت','Remembrance for every moment')),
-      Wrap(spacing: 8, runSpacing: 8, children: ['morning','evening','after_prayer','sleep','wakeup','tasbih'].map((c) => ChoiceChip(label: Text(categoryName(c)), selected: category == c, onSelected: (_) => setState(() => category = c))).toList()),
-      const SizedBox(height: 16),
-      for (var i=0;i<visible.length;i++) _DhikrCard(item: visible[i], index: adhkarItems.indexOf(visible[i]), prefs: widget.prefs, arabic: widget.arabic),
-      const _NoticeCard(arabic: 'هذه مجموعة بداية محدودة وليست جميع الأذكار. ستُستكمل المكتبة بعد إدخال مصدر موثّق مع مراجعة النصوص والتخريج.', english: 'This is an initial sample, not the complete adhkar collection. Expand it only from verified sources with reviewed wording and references.'),
+class _QuranPageState extends State<QuranPage>{
+  List<dynamic> surahs=[],verses=[]; bool loading=true; String? error; int? selected;
+  final search=TextEditingController();
+  String tr(String a,String e)=>widget.arabic?a:e;
+  @override void initState(){super.initState();_index();}
+  @override void dispose(){search.dispose();super.dispose();}
+  Future<void> _index() async{
+    setState(() {loading=true;error=null;});
+    try{
+      final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:18));
+      if(r.statusCode!=200)throw Exception('HTTP '+r.statusCode.toString());
+      final j=jsonDecode(r.body) as Map<String,dynamic>;
+      if(j['code']!=200||j['data'] is! List)throw Exception('Invalid Quran index');
+      surahs=j['data'] as List<dynamic>;
+    }catch(_){error=tr('تعذر تحميل فهرس المصحف. تحقق من الإنترنت.','Could not load Quran index. Check your internet.');}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> _surah(int n) async{
+    setState(() {loading=true;error=null;});
+    try{
+      final key='quran_surah_cache_'+n.toString();final cached=widget.prefs.getString(key);Map<String,dynamic> data;
+      if(cached!=null){data=jsonDecode(cached) as Map<String,dynamic>;}
+      else{
+        final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah/'+n.toString()+'/quran-uthmani')).timeout(const Duration(seconds:25));
+        if(r.statusCode!=200)throw Exception('HTTP '+r.statusCode.toString());
+        final j=jsonDecode(r.body) as Map<String,dynamic>;
+        if(j['code']!=200||j['data'] is! Map)throw Exception('Invalid surah');
+        data=Map<String,dynamic>.from(j['data'] as Map);
+        await widget.prefs.setString(key,jsonEncode(data));
+      }
+      if(!mounted)return;
+      setState(() {selected=n;verses=data['ayahs'] as List<dynamic>? ?? [];});
+      await widget.prefs.setInt('quran_surah',n);
+    }catch(_){if(mounted)setState(()=>error=tr('تعذر تحميل السورة. تحقق من الاتصال وحاول مجدداً.','Could not load this surah. Check connection and retry.'));}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  @override Widget build(BuildContext context){
+    final list=surahs.where((s){final q=search.text.trim().toLowerCase();return q.isEmpty||(s['name']?.toString().contains(q)??false)||(s['englishName']?.toString().toLowerCase().contains(q)??false)||(s['number']?.toString()==q);}).toList();
+    return Column(children:[
+      PageHeader(title:tr('المصحف الشريف','The Holy Quran'),subtitle:tr('القرآن الكريم كاملاً – النص العثماني','Complete Quran – Uthmani text')),
+      if(selected==null)...[
+        Padding(padding:const EdgeInsets.symmetric(horizontal:18),child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث باسم السورة أو رقمها','Search surah name or number')))),
+        Expanded(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),FilledButton(onPressed:_index,child:Text(tr('إعادة المحاولة','Retry')))])):ListView.builder(itemCount:list.length,itemBuilder:(c,i){final s=list[i];return ListTile(leading:CircleAvatar(child:Text(s['number'].toString())),title:Text(s['name']??''),subtitle:Text([s['englishName']??'',s['numberOfAyahs'].toString(),tr('آية','verses')].join(' • ')),onTap:()=>_surah(s['number'] as int));})),
+      ]else...[
+        Row(children:[IconButton(onPressed:()=>setState(() {selected=null;verses=[];}),icon:const Icon(Icons.arrow_back)),Expanded(child:Text(surahs.firstWhere((s)=>s['number']==selected,orElse:()=>{'name':'القرآن'})['name'].toString(),textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge)),IconButton(onPressed:()=>_surah(selected!),icon:const Icon(Icons.refresh))]),
+        Expanded(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Text(error!)):ListView.builder(itemCount:verses.length,itemBuilder:(c,i){final v=verses[i] as Map<String,dynamic>;return Padding(padding:const EdgeInsets.all(18),child:Column(children:[Text(v['text']?.toString()??'',textDirection:TextDirection.rtl,textAlign:TextAlign.justify,style:const TextStyle(fontFamily:'serif',fontSize:25,height:2)),Row(children:[Text(v['numberInSurah'].toString(),style:const TextStyle(color:noorGreen)),const Spacer(),IconButton(onPressed:()async{await widget.prefs.setInt('quran_surah',selected!);await widget.prefs.setInt('quran_ayah',v['numberInSurah'] as int);if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم حفظ موضع القراءة','Bookmark saved'))));},icon:const Icon(Icons.bookmark_add_outlined))]),const Divider()]));})),
+      ],
+      Padding(padding:const EdgeInsets.all(8),child:Text(tr('المصدر: AlQuran Cloud – نص عثماني. تُحفظ السورة التي تفتحها للقراءة دون اتصال لاحقاً.','Source: AlQuran Cloud – Uthmani text. Opened surahs are cached for offline reading.'),style:TextStyle(fontSize:10,color:Colors.grey.shade600),textAlign:TextAlign.center)),
     ]);
   }
 }
 
-class _DhikrCard extends StatefulWidget {
-  const _DhikrCard({required this.item, required this.index, required this.prefs, required this.arabic});
-  final AdhkarItem item; final int index; final SharedPreferences prefs; final bool arabic;
-  @override
-  State<_DhikrCard> createState() => _DhikrCardState();
+class AdhkarItem{const AdhkarItem({required this.id,required this.category,required this.text,required this.count});final String id,category,text;final int count;}
+class AdhkarPage extends StatefulWidget{
+  const AdhkarPage({super.key,required this.prefs,required this.arabic});
+  final SharedPreferences prefs;final bool arabic;
+  @override State<AdhkarPage> createState()=>_AdhkarPageState();
 }
-class _DhikrCardState extends State<_DhikrCard> {
-  int get count => widget.prefs.getInt('adhkar_count_' + widget.index.toString()) ?? 0;
-  Future<void> increment() async { await widget.prefs.setInt('adhkar_count_' + widget.index.toString(), count + 1); if (mounted) setState(() {}); }
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Align(alignment: AlignmentDirectional.centerStart, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: noorGold.withValues(alpha: .18), borderRadius: BorderRadius.circular(20)), child: Text(widget.item.source, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)))),
-      const SizedBox(height: 14),
-      Text(widget.item.ar, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, height: 2, fontWeight: FontWeight.w600)),
-      if (!widget.arabic) ...[const SizedBox(height: 10), Text(widget.item.en, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade700, height: 1.5))],
-      const SizedBox(height: 14),
-      Row(children: [
-        Text((widget.arabic ? 'التكرار: ' : 'Repeat: ') + widget.item.count.toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-        const Spacer(),
-        Text(count.toString() + '/' + widget.item.count.toString(), style: const TextStyle(fontWeight: FontWeight.w900, color: noorGreen)),
-        const SizedBox(width: 8),
-        IconButton.filled(onPressed: increment, icon: const Icon(Icons.add)),
-        IconButton(onPressed: () async { await widget.prefs.setInt('adhkar_count_' + widget.index.toString(), 0); if (mounted) setState(() {}); }, icon: const Icon(Icons.refresh)),
-      ]),
-    ])),
-  );
+class _AdhkarPageState extends State<AdhkarPage>{
+  List<AdhkarItem> all=[];List<String> categories=[];String category='',query='';bool loading=true;String? error;
+  String tr(String a,String e)=>widget.arabic?a:e;
+  @override void initState(){super.initState();_load();}
+  Future<void> _load() async{
+    try{
+      final raw=await rootBundle.loadString('assets/data/adhkar_ar.json');
+      final decoded=jsonDecode(raw) as List<dynamic>;final items=<AdhkarItem>[];
+      for(final group in decoded){if(group is! Map)continue;final cat=group['category']?.toString()??'أذكار';final entries=group['array'];if(entries is! List)continue;for(final row in entries){if(row is! Map)continue;items.add(AdhkarItem(id:group['id'].toString()+'_'+row['id'].toString(),category:cat,text:row['text']?.toString()??'',count:(row['count'] as num?)?.toInt()??1));}}
+      if(!mounted)return;setState(() {all=items;categories=decoded.whereType<Map>().map((g)=>g['category'].toString()).toList();category='';loading=false;});
+    }catch(e){if(mounted)setState(() {loading=false;error=e.toString();});}
+  }
+  @override Widget build(BuildContext context){
+    final visible=all.where((e)=>(category.isEmpty||e.category==category)&&(query.trim().isEmpty||e.text.contains(query.trim())||e.category.contains(query.trim()))).toList();
+    return Column(children:[
+      PageHeader(title:tr('الأذكار والأدعية','Adhkar & Duas'),subtitle:tr('حصن المسلم – أبواب الأذكار اليومية','Hisn al-Muslim – daily remembrance')),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث في جميع الأذكار والأبواب','Search all adhkar and categories')))),
+      if(!loading)SizedBox(height:58,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(8),children:[ChoiceChip(label:Text(tr('الكل','All')),selected:category.isEmpty,onSelected:(_)=>setState(()=>category='')),for(final c in categories)Padding(padding:const EdgeInsetsDirectional.only(end:6),child:ChoiceChip(label:Text(c),selected:category==c,onSelected:(_)=>setState(()=>category=c)))])),
+      Expanded(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Text(tr('تعذر تحميل الأذكار','Could not load adhkar'))):visible.isEmpty?Center(child:Text(tr('لا توجد نتائج','No results'))):ListView.builder(padding:const EdgeInsets.all(14),itemCount:visible.length,itemBuilder:(c,i){
+        final item=visible[i];final key='adhkar_count_'+item.id;final count=widget.prefs.getInt(key)??0;
+        return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text(item.category,style:const TextStyle(color:noorGreen,fontWeight:FontWeight.w800)),const SizedBox(height:12),
+          SelectableText(item.text,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:const TextStyle(fontFamily:'serif',fontSize:21,height:2)),
+          Row(children:[Text(tr('التكرار','Repeat')+': '+item.count.toString()),const Spacer(),Text(count.toString()+'/'+item.count.toString(),style:const TextStyle(color:noorGreen,fontWeight:FontWeight.w900)),IconButton.filled(onPressed:()async{await widget.prefs.setInt(key,count+1);if(mounted)setState((){});},icon:const Icon(Icons.add)),IconButton(onPressed:()async{await widget.prefs.setInt(key,0);if(mounted)setState((){});},icon:const Icon(Icons.refresh))])
+        ])));
+      })),
+      Padding(padding:const EdgeInsets.all(8),child:Text(tr('المصدر: حصن المسلم للشيخ سعيد بن علي القحطاني. يلزم مراجعة تخريج كل رواية منفردة؛ لا يعني المصدر وحده أن كل رواية صحيحة.','Source: Hisn al-Muslim by Saeed al-Qahtani. Individual narrations still require grading review.'),style:TextStyle(fontSize:10,color:Colors.grey.shade600),textAlign:TextAlign.center)),
+    ]);
+  }
 }
 
 class QiblaPage extends StatefulWidget {
@@ -429,7 +418,7 @@ class _QiblaPageState extends State<QiblaPage> {
             if (heading == null || bearing == null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.explore_outlined, size: 76, color: noorGold), const SizedBox(height: 12), Text(tr('بانتظار بيانات البوصلة','Waiting for compass sensor'))]));
             final relative = (bearing! - heading + 360) % 360;
             return Stack(alignment: Alignment.center, children: [
-              Transform.rotate(angle: -heading * math.pi / 180, child: CustomPaint(size: const Size(250,250), painter: _CompassPainter())),
+              CustomPaint(size: const Size(250,250), painter: _CompassPainter()),
               Transform.rotate(angle: relative * math.pi / 180, child: const Icon(Icons.navigation_rounded, size: 92, color: noorGreen)),
               Positioned(bottom: 18, child: Text(tr('الشمال المغناطيسي','Magnetic north'), style: TextStyle(color: Colors.grey.shade600, fontSize: 11))),
             ]);
