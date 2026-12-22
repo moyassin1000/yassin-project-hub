@@ -39,8 +39,20 @@ jobs:
             flutter create --platforms=android --org com.yassin --project-name noor "$scaffold/noor"
             cp -a "$scaffold/noor/android/." android/
           fi
+      - name: Add runtime permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          marker = '<manifest'
+          permissions = '  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+          if 'android.permission.ACCESS_FINE_LOCATION' not in s:
+              s = s.replace('>', '>\n' + permissions, 1)
+              p.write_text(s)
+          PY
       - run: flutter pub get
-      # Flutter stable may report SDK deprecations as info; keep warnings and errors fatal.
+      - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --release

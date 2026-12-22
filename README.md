@@ -1,39 +1,28 @@
 # Noor | نور
 
-تطبيق Flutter إسلامي شخصي، بالعربية والإنجليزية، في مرحلة النسخة التجريبية الأولى.
+A refined Flutter companion for prayer, Quran reading, adhkar and trusted hadith references.
 
-## الوظائف المتاحة حالياً
+## Current preview
+- Refreshed Material 3 interface with emerald, ivory and gold visual identity.
+- Arabic/English app shell with RTL/LTR layout.
+- Prayer times calculated locally from device location (North America method / Shafi'i default).
+- Qibla bearing with live magnetic compass heading on supported devices.
+- Starter adhkar set with source labels and locally saved counters.
+- Quran reading-position bookmark.
+- Hadith library landing page with explicit dataset status.
 
-- التنقل بين الرئيسية والقرآن والأذكار والأحاديث والإعدادات.
-- دعم RTL/LTR والوضع الفاتح والداكن والورقي.
-- تسجيل مواقيت الصلاة يدوياً من مصدر محلي موثوق.
-- حساب اتجاه القبلة الجغرافي بالإحداثيات يدوياً، وليس بوصلة حساسات.
-- مسبحة بثلاثة أذكار وحفظ العدادات محلياً.
-- سجل خاص لتقدم قراءة القرآن وملاحظات الأحاديث.
-- حفظ التفضيلات والسجلات محلياً.
+**Important:** this preview does not yet include the complete Quran text, a complete hadith corpus, full adhkar collection, tafsir, recitation audio, prayer notifications or production-grade compass calibration. See [implementation status](docs/STATUS.md). Religious datasets will only be included after source, accuracy and redistribution rights are verified.
 
-راجع [حالة التنفيذ](docs/STATUS.md) و[المعمارية المستهدفة](docs/PROJECT_STRUCTURE.md). مكتبات القرآن والأحاديث والتفسير والصوتيات والتنبيهات والحساب التلقائي للمواقيت لم تُنفذ بعد. هذا ليس إصداراً إنتاجياً.
+## Build on GitHub
+Open [GitHub Actions](https://github.com/moyassin1000/yassin-project-hub/actions). Each relevant push to `main` runs formatting, analysis, tests and Android release build. Download `noor-release-apk` from the successful run's Artifacts section.
 
-## البناء والاختبار عبر GitHub
-
-افتح [Actions](https://github.com/moyassin1000/yassin-project-hub/actions)، ثم **Build Android APK**. يعمل البناء تلقائياً عند تعديل الكود أو يدوياً عبر **Run workflow**.
-
-بعد نجاح التشغيل، نزّل `noor-release-apk` من Artifacts. يولّد سير العمل هيكل Android عند غيابه، ويثبّت الاعتماديات ويشغّل التحليل والاختبارات قبل بناء APK تجريبي. لا يلزم تشغيل ChatGPT لتنفيذ هذه الخطوات. GitHub لا يولّد ميزات برمجية جديدة تلقائياً، وتخضع موارده لحدود الخدمة.
-
-## التشغيل محلياً
-
+## Local development
 ```bash
-git clone https://github.com/moyassin1000/yassin-project-hub.git
-cd yassin-project-hub
-flutter create . --platforms=android --project-name noor --org com.yassin
 flutter pub get
+dart format lib test
 flutter analyze
 flutter test
 flutter run
 ```
 
-يجب مراجعة ملفات المنصات بعد توليدها وقبل تعديلها أو توقيع التطبيق. لا ترفع مفاتيح التوقيع أو كلمات المرور إلى المستودع العام. APK التجريبي غير مخصص للنشر التجاري.
-
-## التراخيص والخصوصية
-
-لم يُعتمد ترخيص برمجي للمشروع حتى الآن. راجع [NOTICE.md](NOTICE.md) قبل إضافة أي مجموعة نصوص أو صوتيات أو خطوط. لا تُرفع بيانات المستخدم الشخصية أو مفاتيح الوصول للمستودع.
+See [NOTICE.md](NOTICE.md) for the asset and data licensing policy.
