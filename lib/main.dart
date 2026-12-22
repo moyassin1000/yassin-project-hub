@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:adhan/adhan.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
@@ -348,7 +349,7 @@ class _AdhkarPageState extends State<AdhkarPage> {
     final visible = adhkarItems.where((e) => e.category == category).toList();
     return ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 28), children: [
       PageHeader(title: tr('الأذكار والأدعية','Adhkar & Duas'), subtitle: tr('طمأنينة القلب في كل وقت','Remembrance for every moment')),
-      Wrap(spacing: 8, runSpacing: 8, children: ['morning','evening','after_prayer','sleep','wakeup','tasbih'].map((c) => ChoiceChip(label: Text(categoryName(c)), selected: category == c, onSelected: (_) => setState(() => category = c)).toList()),
+      Wrap(spacing: 8, runSpacing: 8, children: ['morning','evening','after_prayer','sleep','wakeup','tasbih'].map((c) => ChoiceChip(label: Text(categoryName(c)), selected: category == c, onSelected: (_) => setState(() => category = c))).toList()),
       const SizedBox(height: 16),
       for (var i=0;i<visible.length;i++) _DhikrCard(item: visible[i], index: adhkarItems.indexOf(visible[i]), prefs: widget.prefs, arabic: widget.arabic),
       const _NoticeCard(arabic: 'هذه مجموعة بداية محدودة وليست جميع الأذكار. ستُستكمل المكتبة بعد إدخال مصدر موثّق مع مراجعة النصوص والتخريج.', english: 'This is an initial sample, not the complete adhkar collection. Expand it only from verified sources with reviewed wording and references.'),
