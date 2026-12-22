@@ -1,0 +1,47 @@
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+/build/
+/.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+.flutter-verbosity
+.flutter_build/
+.flutter_test/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.swp
+.DS_Store
+
+# Android
+/android/local.properties
+/android/key.properties
+/android/*.jks
+/android/*.keystore
+*.jks
+*.keystore
+*.hprof
+
+# iOS / macOS
+**/Pods/
+**/.symlinks/
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/ServiceDefinitions.json
+**/Runner/GeneratedPluginRegistrant.*
+**/xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.mobileprovision
