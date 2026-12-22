@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../core/theme/noor_theme.dart';
 
 class QuranPage extends StatefulWidget {
   const QuranPage({super.key,required this.prefs,required this.arabic});
