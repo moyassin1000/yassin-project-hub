@@ -13,7 +13,7 @@ ANDROID = "http://schemas.android.com/apk/res/android"
 ET.register_namespace("android", ANDROID)
 APP = Path("android/app/src/main")
 RES = APP / "res"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 EMERALD = "#174A40"
 GOLD = "#E6BD72"
 IVORY = "#FFF8E6"
