@@ -45,10 +45,11 @@ jobs:
           from pathlib import Path
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
-          marker = '<manifest'
           permissions = '  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
           if 'android.permission.ACCESS_FINE_LOCATION' not in s:
-              s = s.replace('>', '>\n' + permissions, 1)
+              start = s.index('<manifest')
+              end = s.index('>', start) + 1
+              s = s[:end] + '\\n' + permissions + s[end:]
               p.write_text(s)
           PY
       - run: flutter pub get
