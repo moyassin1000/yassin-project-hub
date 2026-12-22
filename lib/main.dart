@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:adhan/adhan.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -423,18 +422,55 @@ class HadithPage extends StatelessWidget {
   const HadithPage({super.key,required this.arabic});
   final bool arabic;
   static const items=[
-    ('إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى','صحيح البخاري 1','https://sunnah.com/bukhari:1'),
-    ('لاَ يُؤْمِنُ أَحَدُكُمْ حَتَّى يُحِبَّ لأَخِيهِ مَا يُحِبُّ لِنَفْسِهِ','صحيح البخاري 13','https://sunnah.com/bukhari:13'),
+    ('إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى','صحيح البخاري 1','صحيح البخاري، كتاب بدء الوحي، حديث رقم 1.'),
+    ('لاَ يُؤْمِنُ أَحَدُكُمْ حَتَّى يُحِبَّ لأَخِيهِ مَا يُحِبُّ لِنَفْسِهِ','صحيح البخاري 13','صحيح البخاري، كتاب الإيمان، حديث رقم 13.'),
   ];
+  void showHadith(BuildContext context,(String,String,String) item) {
+    showModalBottomSheet<void>(
+      context:context,
+      isScrollControlled:true,
+      showDragHandle:true,
+      builder:(ctx)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(22,8,22,28),
+        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text(arabic?'نص الحديث ومصدره':'Hadith text and source',style:Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w900)),
+          const SizedBox(height:18),
+          SelectableText(item.$1,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:const TextStyle(fontSize:23,height:2)),
+          const SizedBox(height:18),
+          Text(item.$2,style:const TextStyle(fontWeight:FontWeight.w900)),
+          const SizedBox(height:6),
+          Text(item.$3,style:Theme.of(ctx).textTheme.bodyMedium),
+          const SizedBox(height:16),
+          FilledButton.icon(
+            onPressed:()=>Clipboard.setData(ClipboardData(text:item.$1+'\\n'+item.$2+'\\n'+item.$3)),
+            icon:const Icon(Icons.copy),
+            label:Text(arabic?'نسخ الحديث والمصدر':'Copy hadith and source'),
+          ),
+        ]),
+      )),
+    );
+  }
   @override Widget build(BuildContext context){
     final daily=items[DateTime.now().difference(DateTime(2020)).inDays%items.length];
     return ListView(padding:const EdgeInsets.all(20),children:[
       PageHeader(title:arabic?'الحديث اليومي':'Daily hadith',subtitle:arabic?'مختارات موثقة من صحيح البخاري':'Selected excerpts from Sahih al-Bukhari'),
       Card(color:Theme.of(context).colorScheme.primaryContainer,child:Padding(padding:const EdgeInsets.all(22),child:Column(children:[
-        const Icon(Icons.menu_book_outlined,size:34),const SizedBox(height:16),SelectableText(daily.$1,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:const TextStyle(fontSize:23,height:1.9)),const SizedBox(height:12),Text(daily.$2),TextButton(onPressed:()=>launchUrl(Uri.parse(daily.$3),mode:LaunchMode.externalApplication),child:Text(arabic?'الحديث كاملاً والمصدر':'Full hadith and source'))
+        const Icon(Icons.menu_book_outlined,size:34),const SizedBox(height:16),
+        SelectableText(daily.$1,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:const TextStyle(fontSize:23,height:1.9)),
+        const SizedBox(height:12),Text(daily.$2),
+        const SizedBox(height:8),
+        FilledButton.icon(onPressed:()=>showHadith(context,daily),icon:const Icon(Icons.menu_book),label:Text(arabic?'عرض الحديث والمصدر داخل التطبيق':'View hadith and source in app')),
       ]))),
-      const SizedBox(height:16),for(final item in items)Card(child:ListTile(title:Text(item.$1,textDirection:TextDirection.rtl),subtitle:Text(item.$2),trailing:const Icon(Icons.open_in_new),onTap:()=>launchUrl(Uri.parse(item.$3),mode:LaunchMode.externalApplication))),
-      const SizedBox(height:16),Text(arabic?'هذه مختارات وليست مكتبة الأحاديث الكاملة.':'These are selected excerpts, not a complete hadith library.'),
+      const SizedBox(height:16),
+      for(final item in items)
+        Card(child:ListTile(
+          title:Text(item.$1,textDirection:TextDirection.rtl),
+          subtitle:Text(item.$2),
+          trailing:const Icon(Icons.info_outline),
+          onTap:()=>showHadith(context,item),
+        )),
+      const SizedBox(height:16),
+      Text(arabic?'هذه مختارات وليست مكتبة الأحاديث الكاملة. جميع التفاصيل والمصادر تُعرض داخل التطبيق.':'These are selected excerpts, not a complete hadith library. Details and references open inside the app.'),
     ]);
   }
 }
