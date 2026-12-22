@@ -64,9 +64,18 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --release
+      - name: Give APK a unique download name
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          output="build/app/outputs/flutter-apk/Noor-Android-build-${RUN_NUMBER}-attempt-${RUN_ATTEMPT}.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "$output"
+          echo "APK_PATH=$output" >> "$GITHUB_ENV"
+          echo "APK_NAME=$(basename "$output")" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: noor-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Noor-Android-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
