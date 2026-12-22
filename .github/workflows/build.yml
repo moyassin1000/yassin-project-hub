@@ -16,6 +16,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      stable_signing:
+        description: 'Sign with the protected owner release key (main only)'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -26,6 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Reject owner signing outside main
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing && github.ref != 'refs/heads/main' }}
+        run: |
+          echo 'Owner signing is restricted to the reviewed main branch.'
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -61,6 +72,8 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: python3 scripts/android_release.py prepare
+      - name: Test owner certificate verification
+        run: python3 -m unittest discover -s scripts -p test_sign_owner_release.py
       - name: Prepare and validate complete offline Quran
         run: python3 scripts/prepare_quran.py
       - run: flutter pub get
@@ -73,7 +86,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          version="0.3.1-build.${RUN_NUMBER}.${RUN_ATTEMPT}"
+          version="0.3.2-build.${RUN_NUMBER}.${RUN_ATTEMPT}"
           code=$((RUN_NUMBER * 100 + RUN_ATTEMPT))
           flutter build apk --release --build-name="$version" --build-number="$code" \
             --dart-define="NOOR_BUILD=${RUN_NUMBER}.${RUN_ATTEMPT}" --dart-define="NOOR_VERSION=$version"
@@ -100,5 +113,43 @@ jobs:
         with:
           name: Noor-Android-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
           path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+  owner_release:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: noor-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Noor-Android-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: owner-release/input
+      - name: Sign and validate against owner certificate
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          NOOR_KEYSTORE_B64: ${{ secrets.NOOR_KEYSTORE_B64 }}
+          NOOR_KEYSTORE_PASSWORD: ${{ secrets.NOOR_KEYSTORE_PASSWORD }}
+          NOOR_KEY_ALIAS: ${{ secrets.NOOR_KEY_ALIAS }}
+          NOOR_KEY_PASSWORD: ${{ secrets.NOOR_KEY_PASSWORD }}
+          NOOR_CERT_SHA256: ${{ secrets.NOOR_CERT_SHA256 }}
+        run: |
+          signer="$(find "${ANDROID_HOME}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$signer"
+          input="owner-release/input/Noor-Android-build-${RUN_NUMBER}-attempt-${RUN_ATTEMPT}.apk"
+          output="owner-release/output/Noor-Android-owner-signed-build-${RUN_NUMBER}-attempt-${RUN_ATTEMPT}.apk"
+          python3 scripts/sign_owner_release.py --apk "$input" --output "$output" --apksigner "$signer"
+          echo "OWNER_APK=$output" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Noor-Android-owner-signed-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: ${{ env.OWNER_APK }}
           if-no-files-found: error
           retention-days: 14
