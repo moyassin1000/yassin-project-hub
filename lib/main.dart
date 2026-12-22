@@ -1,3 +1,4 @@
+// Noor preview foundation: UI, prayer calculation and device compass.
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:adhan/adhan.dart';
