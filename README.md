@@ -25,4 +25,4 @@ flutter test
 flutter run
 ```
 
-See [NOTICE.md](NOTICE.md) for the asset and data licensing policy.
+See [implementation status](docs/STATUS.md) for dataset, accuracy and licensing limitations.
