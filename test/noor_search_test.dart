@@ -8,8 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late NoorContentIndex index;
+  setUpAll(() async { index = await NoorContentIndex.load(); });
+
   test('offline search covers all content and preserves Quran text exactly', () async {
-    final index = await NoorContentIndex.load();
     expect(index.entries.where((e) => e.kind == NoorContentKind.quran).length, 6236);
     expect(index.entries.where((e) => e.kind == NoorContentKind.adhkar).length, 267);
     expect(index.entries.where((e) => e.kind == NoorContentKind.hadith).length, 2);
@@ -30,7 +32,7 @@ void main() {
   testWidgets('unified search shows counts, finds hadith and opens source details', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(MaterialApp(home: NoorSearchPage(prefs: prefs, arabic: false)));
+    await tester.pumpWidget(MaterialApp(home: NoorSearchPage(prefs: prefs, arabic: false, loadIndex: () async => index)));
     await tester.pumpAndSettle();
     expect(find.text('Discover Noor'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '٢:٢٥٥');
