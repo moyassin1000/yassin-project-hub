@@ -249,7 +249,7 @@ class _HomePageState extends State<HomePage> {
         SwitchListTile(
           title: Text(widget.arabic ? 'اللغة العربية' : 'Arabic language'),
           value: widget.prefs.getBool('arabic') ?? true,
-          onChanged: (v) async { await widget.prefs.setBool('arabic', v); if (context.mounted) Navigator.pop(context); if (context.mounted) widget.onPreferencesChanged(); },
+          onChanged: (v) async { await widget.prefs.setBool('arabic', v); if (context.mounted) { widget.onPreferencesChanged(); Navigator.pop(context); } },
         ),
         ListTile(
           leading: const Icon(Icons.palette_outlined),
