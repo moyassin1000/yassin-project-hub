@@ -62,3 +62,7 @@ This commit records the audit and implementation gate only. It does not claim th
 - Added the dataset to Flutter assets in `pubspec.yaml`.
 
 The library intentionally remains a small selection; it is not represented as a comprehensive hadith corpus. The grading label is explicitly attributed to inclusion in Sahih al-Bukhari rather than claiming fresh independent authentication.
+
+## Android corrective release
+
+The supplied Build 39 APK was checked directly: the structured two-entry hadith asset and Quran asset were both present. Android platform generation previously used Flutter's default launcher and a constant version. The corrective CI gate now applies an original emerald/gold Noor launcher (legacy vector and adaptive icon), identifies the launcher and home/settings with the actual workflow run and attempt, and builds with a monotonic preview version code. The package ID and signing configuration are not intentionally changed. The APK verification step inspects compiled Android resources, manifest icon references, launcher label, version, archive integrity, bundled content bytes and APK signing before upload. The daily hadith card is restored, and a widget test covers search, favorites and details. A physical-device smoke test and corpus review remain release gates; no claim of comprehensive hadith coverage or production signing is made.
