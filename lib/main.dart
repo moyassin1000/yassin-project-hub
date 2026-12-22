@@ -524,7 +524,8 @@ class _HadithPageState extends State<HadithPage> {
         : ListView.separated(padding: const EdgeInsets.all(16), itemCount: visible.length,
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (context, index) {
-            final item = visible[index], id = item['id'].toString();
+            final item = visible[index];
+            final id = item['id'].toString();
             return Card(child: Padding(padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
