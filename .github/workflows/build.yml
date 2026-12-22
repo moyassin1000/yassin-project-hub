@@ -56,6 +56,11 @@ jobs:
                   s = s[:end] + '\n  <uses-permission android:name="' + permission + '" />' + s[end:]
           p.write_text(s)
           PY
+      - name: Apply Noor Android launcher and build identity
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python3 scripts/android_release.py prepare
       - name: Prepare and validate complete offline Quran
         run: python3 scripts/prepare_quran.py
       - run: flutter pub get
@@ -63,7 +68,25 @@ jobs:
         run: dart format lib test
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
-      - run: flutter build apk --release
+      - name: Build versioned Android release
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          version="0.3.1-build.${RUN_NUMBER}.${RUN_ATTEMPT}"
+          code=$((RUN_NUMBER * 100 + RUN_ATTEMPT))
+          flutter build apk --release --build-name="$version" --build-number="$code" \
+            --dart-define="NOOR_BUILD=${RUN_NUMBER}.${RUN_ATTEMPT}" --dart-define="NOOR_VERSION=$version"
+      - name: Verify compiled APK branding, version, signature and content
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          aapt="$(find "${ANDROID_HOME}/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          test -x "$aapt"
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          python3 scripts/android_release.py verify --apk "$apk" --aapt "$aapt"
+          "$(dirname "$aapt")/apksigner" verify --verbose --print-certs "$apk"
       - name: Give APK a unique download name
         env:
           RUN_NUMBER: ${{ github.run_number }}
