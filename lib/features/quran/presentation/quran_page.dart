@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class QuranPage extends StatefulWidget {
   const QuranPage({super.key,required this.prefs,required this.arabic});
@@ -171,7 +172,20 @@ class _QuranReaderState extends State<QuranReader>{
     final saved=widget.prefs.getInt('quran_surah')==number?widget.prefs.getInt('quran_ayah'):null;
     return Scaffold(appBar:AppBar(title:Text(widget.chapter['name'].toString()),actions:[
       IconButton(tooltip:tr('الانتقال إلى آية','Go to ayah'),onPressed:jump,icon:const Icon(Icons.format_list_numbered)),
-      IconButton(tooltip:tr('معلومات السورة','Surah information'),onPressed:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(widget.chapter['name'].toString()),content:Text(tr('يعرض المصحف النص القرآني المحفوظ داخل التطبيق. لا يتم فتح روابط أو مواقع خارجية من هذه الشاشة.','The Quran text is stored in the app. No external websites are opened from this screen.')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close')))])),icon:const Icon(Icons.info_outline)),
+      IconButton(tooltip:tr('معلومات السورة والمصدر','Surah and source information'),onPressed:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(widget.chapter['name'].toString()),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(tr('النص العثماني الأصلي محفوظ داخل التطبيق دون تعديل، من مشروع تنزيل.','The original Uthmani text is bundled without modification, from Tanzil.')),
+        const SizedBox(height:8),
+        const SelectableText('Tanzil • CC BY 3.0\nhttps://tanzil.net'),
+        const SizedBox(height:8),
+        Text(tr('يمكنك القراءة والبحث دون إنترنت. التلاوة والموقع الخارجي يتطلبان اتصالاً.','Reading and search work offline. Recitation and external website access require connectivity.')),
+      ]),actions:[
+        TextButton(onPressed:()async{
+          bool opened=false;
+          try { opened=await launchUrl(Uri.parse('https://tanzil.net'),mode:LaunchMode.externalApplication); } catch (_) {}
+          if(!opened&&ctx.mounted){ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(tr('تعذر فتح المصدر','Could not open source'))));}
+        },child:Text(tr('فتح المصدر','Open source'))),
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close'))),
+      ])),icon:const Icon(Icons.info_outline)),
     ]),body:SafeArea(child:Column(children:[
       Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
         Text(tr('حجم الخط','Text size')),Expanded(child:Slider(min:20,max:40,divisions:10,value:font,onChanged:(v)=>setState(()=>font=v),onChangeEnd:(v)=>widget.prefs.setDouble('quran_font',v))),Text(first.toString()+'–'+last.toString()+' / '+verses.length.toString()),
