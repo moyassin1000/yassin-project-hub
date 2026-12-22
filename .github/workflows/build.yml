@@ -40,7 +40,8 @@ jobs:
             cp -a "$scaffold/noor/android/." android/
           fi
       - run: flutter pub get
-      - run: flutter analyze
+      # Flutter stable may report SDK deprecations as info; keep warnings and errors fatal.
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
