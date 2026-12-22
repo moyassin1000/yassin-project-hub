@@ -49,7 +49,7 @@ jobs:
           if 'android.permission.ACCESS_FINE_LOCATION' not in s:
               start = s.index('<manifest')
               end = s.index('>', start) + 1
-              s = s[:end] + '\\n' + permissions + s[end:]
+              s = s[:end] + '\n' + permissions + s[end:]
               p.write_text(s)
           PY
       - run: flutter pub get
