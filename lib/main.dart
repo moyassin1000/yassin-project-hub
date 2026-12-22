@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/theme/noor_theme.dart';
@@ -122,7 +122,7 @@ class _HomePageState extends State<HomePage> {
       }
       position = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium));
       final coordinates = Coordinates(position!.latitude, position!.longitude);
-      final params = CalculationMethod.northAmerica.getParameters();
+      final params = CalculationMethod.north_america.getParameters();
       params.madhab = Madhab.shafi;
       final now = DateTime.now();
       final prayerTimes = PrayerTimes(coordinates, DateComponents.from(now), params);
