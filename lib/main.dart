@@ -17,6 +17,9 @@ import 'features/home_adhan/domain/prayer_schedule.dart';
 import 'features/home_adhan/presentation/location_panel.dart';
 import 'features/quran/presentation/quran_page.dart';
 
+const noorBuild = String.fromEnvironment('NOOR_BUILD', defaultValue: 'local');
+const noorVersion = String.fromEnvironment('NOOR_VERSION', defaultValue: '0.3.1');
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ar');
@@ -161,7 +164,7 @@ class _HomePageState extends State<HomePage> {
       child: CustomScrollView(slivers: [
         SliverToBoxAdapter(child: PageHeader(
           title: tr('نور', 'Noor'),
-          subtitle: DateFormat(widget.arabic ? 'EEEE، d MMMM yyyy' : 'EEEE, d MMMM yyyy', widget.arabic ? 'ar' : 'en').format(now),
+          subtitle: DateFormat(widget.arabic ? 'EEEE، d MMMM yyyy' : 'EEEE, d MMMM yyyy', widget.arabic ? 'ar' : 'en').format(now) + '\n' + tr('البناء ', 'Build ') + noorBuild,
           trailing: IconButton(onPressed: () => _showSettings(context), icon: const Icon(Icons.tune_rounded)),
         )),
         SliverToBoxAdapter(child: Padding(
@@ -251,6 +254,7 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.all(22),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(widget.arabic ? 'الإعدادات السريعة' : 'Quick settings', style: Theme.of(context).textTheme.titleLarge),
+        ListTile(leading: const Icon(Icons.info_outline), title: Text(tr('إصدار التطبيق', 'App version')), subtitle: Text(noorVersion + ' • ' + tr('البناء ', 'Build ') + noorBuild)),
         SwitchListTile(
           title: Text(widget.arabic ? 'اللغة العربية' : 'Arabic language'),
           value: widget.prefs.getBool('arabic') ?? true,
@@ -437,17 +441,19 @@ class _HadithPageState extends State<HadithPage> {
   void initState() { super.initState(); loadHadith(); }
 
   Future<void> loadHadith() async {
+    if (mounted) setState(() { loading = true; error = null; });
     try {
       final raw = await rootBundle.loadString('assets/data/hadith_selected.json');
       final decoded = jsonDecode(raw) as List<dynamic>;
       final parsed = decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       for (final item in parsed) {
-        for (final key in ['id','text','collection','book','reference','grade','gradeAttribution']) {
+        for (final key in ['id','text','collection','book','reference','grade','gradeAttribution','narrator','category','sourceNote']) {
           if ((item[key] as String?)?.isNotEmpty != true) {
             throw FormatException('Missing hadith metadata: ' + key);
           }
         }
       }
+      if (parsed.isEmpty) throw const FormatException('No hadith selections');
       if (mounted) setState(() { items = parsed; loading = false; });
     } catch (e) {
       if (mounted) setState(() { error = e.toString(); loading = false; });
@@ -508,30 +514,69 @@ class _HadithPageState extends State<HadithPage> {
       return (!favoritesOnly || favorites.contains(item['id'])) &&
           (q.isEmpty || text.contains(q));
     }).toList();
+    final showDaily = !favoritesOnly && q.isEmpty && items.isNotEmpty;
+    final daily = showDaily
+        ? items[DateTime.now().difference(DateTime(2020)).inDays % items.length]
+        : null;
     return Column(children: [
       PageHeader(title: tr('مكتبة الحديث', 'Hadith library'),
-        subtitle: tr('مختارات موثقة مع التخريج وبيان الحكم', 'Referenced selections with grading attribution'),
-        trailing: IconButton(isSelected: favoritesOnly,
+        subtitle: tr('مختارات من صحيح البخاري', 'Selections from Sahih al-Bukhari'),
+        trailing: IconButton(tooltip: tr('المفضلة فقط', 'Show favorites only'), isSelected: favoritesOnly,
           onPressed: () => setState(() => favoritesOnly = !favoritesOnly),
           icon: const Icon(Icons.favorite_border), selectedIcon: const Icon(Icons.favorite))),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: TextField(
         onChanged: (v) => setState(() => query = v),
         decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
           hintText: tr('ابحث في الحديث أو الراوي أو المصدر', 'Search text, narrator or source')))),
+      if (!loading && error == null)
+        Padding(padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+          child: Align(alignment: AlignmentDirectional.centerStart,
+            child: Text(tr('النتائج: ', 'Results: ') + visible.length.toString(),
+              style: Theme.of(context).textTheme.labelMedium))),
       Expanded(child: loading ? const Center(child: CircularProgressIndicator())
-        : error != null ? Center(child: Text(tr('تعذر تحميل مكتبة الحديث', 'Could not load hadith library')))
+        : error != null ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(tr('تعذر تحميل مكتبة الحديث', 'Could not load hadith library')),
+            FilledButton(onPressed: loadHadith, child: Text(tr('إعادة المحاولة', 'Retry'))),
+          ]))
         : visible.isEmpty ? Center(child: Text(tr('لا توجد نتائج', 'No results')))
-        : ListView.separated(padding: const EdgeInsets.all(16), itemCount: visible.length,
+        : ListView.separated(padding: const EdgeInsets.all(16),
+          itemCount: visible.length + (showDaily ? 1 : 0),
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (context, index) {
-            final item = visible[index];
+            if (daily != null && index == 0) {
+              return Card(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                child: Padding(padding: const EdgeInsets.all(18), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      const Icon(Icons.auto_awesome_outlined),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(tr('حديث اليوم', 'Daily hadith'),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+                    ]),
+                    const SizedBox(height: 12),
+                    SelectableText(daily['text'].toString(), textDirection: TextDirection.rtl,
+                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 23, height: 1.9)),
+                    const SizedBox(height: 8),
+                    Text(daily['collection'].toString() + ' • ' + daily['reference'].toString(),
+                      textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(onPressed: () => showHadith(context, daily),
+                      icon: const Icon(Icons.menu_book_outlined),
+                      label: Text(tr('عرض الحديث والتخريج', 'Read hadith and reference'))),
+                  ],
+                )),
+              );
+            }
+            final item = visible[index - (showDaily ? 1 : 0)];
             final id = item['id'].toString();
             return Card(child: Padding(padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
                   Expanded(child: Text(item['collection'].toString(),
                     style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w800))),
-                  IconButton(onPressed: () => toggleFavorite(id),
+                  IconButton(tooltip: favorites.contains(id) ? tr('إزالة من المفضلة', 'Remove favorite') : tr('إضافة للمفضلة', 'Add favorite'), onPressed: () => toggleFavorite(id),
                     icon: Icon(favorites.contains(id) ? Icons.favorite : Icons.favorite_border)),
                 ]),
                 SelectableText(item['text'].toString(), textDirection: TextDirection.rtl,
