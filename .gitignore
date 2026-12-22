@@ -45,3 +45,6 @@ DerivedData/
 *.pem
 *.p12
 *.mobileprovision
+
+# Generated licensed Quran data (prepared by scripts/prepare_quran.py)
+assets/data/quran_uthmani.json

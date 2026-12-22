@@ -6,6 +6,9 @@ on:
       - 'lib/**'
       - 'test/**'
       - 'android/**'
+      - 'assets/**'
+      - 'scripts/**'
+      - 'THIRD_PARTY_NOTICES.md'
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'analysis_options.yaml'
@@ -45,13 +48,16 @@ jobs:
           from pathlib import Path
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
-          permissions = '  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
-          if 'android.permission.ACCESS_FINE_LOCATION' not in s:
-              start = s.index('<manifest')
-              end = s.index('>', start) + 1
-              s = s[:end] + '\n' + permissions + s[end:]
-              p.write_text(s)
+          required = ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'INTERNET']
+          for name in required:
+              permission = 'android.permission.' + name
+              if permission not in s:
+                  end = s.index('>', s.index('<manifest')) + 1
+                  s = s[:end] + '\n  <uses-permission android:name="' + permission + '" />' + s[end:]
+          p.write_text(s)
           PY
+      - name: Prepare and validate complete offline Quran
+        run: python3 scripts/prepare_quran.py
       - run: flutter pub get
       - name: Format Dart source
         run: dart format lib test

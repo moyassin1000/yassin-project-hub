@@ -1,28 +1,11 @@
-# Noor — implementation status
+# Noor 0.3 preview
 
-## Implemented in the current preview
-- Premium Material 3 visual refresh with emerald, ivory and gold palette.
-- Five-section navigation: Home, Quran, Adhkar, Qibla and Hadith.
-- Arabic/English direction-aware shell and persisted appearance preferences.
-- Automatic local prayer-time calculation from device location using the North America calculation method and Shafi'i madhab as the current default.
-- Qibla bearing calculation and live magnetic compass heading where the device exposes a compass sensor.
-- Initial, explicitly limited adhkar sample with references and locally persisted counters.
-- Quran reading-position bookmark.
-- Clear in-app notices where verified/licensed full datasets are not yet integrated.
+- Shared bounded GPS flow for prayer and Qibla; cached coordinates, manual city or coordinate entry, clear permission/service messages. Location remains on device.
+- Prayer methods Egypt (default), MWL, Karachi, North America, Umm al-Qura; Shafi'i/Hanafi Asr; countdown, next-day Fajr, prayer tracker. Times use device timezone.
+- Offline Uthmani Quran is generated from a pinned verbatim Tanzil snapshot during CI (both Git blob hashes checked) and validated for 114 surahs, 6236 ayahs and 30 juz starts. Reader: search, juz index, adjustable type, bookmark and resume, favorites, manually completed surahs, per-ayah Alafasy streaming, external simplified tafsir.
+- Bundled Hisn al-Muslim Arabic dataset, normalized search, categories, favorites, capped counters.
+- Live compass on Qibla tab, shared location, magnetic compass bearing is approximate (declination not yet corrected); hardware testing remains essential.
+- Selected Bukhari excerpts with source links; digital tasbih.
+- GitHub Actions prepares licensed data, runs analysis/tests and builds APK. Local development: run python3 scripts/prepare_quran.py first, then flutter pub get.
 
-## Not yet complete
-- Full Quran Uthmani text, surah/juz/page index, tafsir and licensed recitation audio.
-- Complete, curated adhkar dataset with reviewed references and all categories.
-- Complete hadith database with per-narration grading and licensing review.
-- Prayer notifications, adhan audio, calculation-method and madhab settings UI.
-- Compass calibration, declination correction and physical-device QA across supported hardware.
-- Backup/export, full accessibility review, production signing and store release.
-
-## Important accuracy notes
-- A gyroscope alone cannot establish absolute north. The live heading is supplied by the device compass/magnetometer; gyroscope data can assist motion tracking/stabilization only when a sensor-fusion implementation is added and validated.
-- The prayer-time calculation method is currently North America with Shafi'i madhab as a default, not a universal setting. Users must be able to choose a method and madhab before production release.
-- The adhkar included in this preview are a small starter selection, not the complete collection.
-- No full Quran or hadith corpus is bundled until its source, wording, grading and redistribution licence are verified.
-
-## Build
-GitHub Actions runs dependency resolution, Dart formatting, Flutter analysis, tests and Android release APK build. The APK is a preview artifact and must not be marketed as a complete or production-ready Islamic library.
+Still needed: physical Android tests, full hadith library with verified per-narration references, notification scheduling/adhan alerts and permissions, production signing, offline recitation, native widget, calendar, declination correction and accessibility review. This is a preview, not a production release.

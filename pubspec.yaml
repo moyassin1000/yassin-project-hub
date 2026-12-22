@@ -1,7 +1,7 @@
 name: noor
 description: Noor - a refined bilingual Islamic companion.
 publish_to: none
-version: 0.2.0+2
+version: 0.3.0+3
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -14,7 +14,8 @@ dependencies:
   adhan: ^2.0.0
   flutter_compass: ^0.8.1
   intl: ^0.20.3
-  http: ^1.2.2
+  just_audio: ^0.10.5
+  url_launcher: ^6.3.2
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -23,3 +24,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/data/adhkar_ar.json
+    - assets/data/quran_uthmani.json
+    - THIRD_PARTY_NOTICES.md
