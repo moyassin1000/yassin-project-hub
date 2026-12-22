@@ -25,4 +25,5 @@ flutter:
   assets:
     - assets/data/adhkar_ar.json
     - assets/data/quran_uthmani.json
+    - assets/data/hadith_selected.json
     - THIRD_PARTY_NOTICES.md
