@@ -48,7 +48,7 @@ class _NoorAppState extends State<NoorApp> {
       QuranPage(prefs: widget.prefs, arabic: arabic),
       AdhkarPage(prefs: widget.prefs, arabic: arabic),
       QiblaPage(location: location, arabic: arabic, active: tab == 3),
-      HadithPage(arabic: arabic),
+      HadithPage(arabic: arabic, prefs: widget.prefs),
     ];
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -418,59 +418,137 @@ class _TasbihPageState extends State<TasbihPage>{
     const SizedBox(height:36),FilledButton.icon(onPressed:(){HapticFeedback.selectionClick();save(count+1);},icon:const Icon(Icons.add),label:Text(tr('سبّح','Count'))),OutlinedButton.icon(onPressed:()=>save(0),icon:const Icon(Icons.refresh),label:Text(tr('تصفير العداد','Reset'))),
   ])));
 }
-class HadithPage extends StatelessWidget {
-  const HadithPage({super.key,required this.arabic});
+class HadithPage extends StatefulWidget {
+  const HadithPage({super.key, required this.arabic, required this.prefs});
   final bool arabic;
-  static const items=[
-    ('إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى','صحيح البخاري 1','صحيح البخاري، كتاب بدء الوحي، حديث رقم 1.'),
-    ('لاَ يُؤْمِنُ أَحَدُكُمْ حَتَّى يُحِبَّ لأَخِيهِ مَا يُحِبُّ لِنَفْسِهِ','صحيح البخاري 13','صحيح البخاري، كتاب الإيمان، حديث رقم 13.'),
-  ];
-  void showHadith(BuildContext context,(String,String,String) item) {
+  final SharedPreferences prefs;
+  @override
+  State<HadithPage> createState() => _HadithPageState();
+}
+class _HadithPageState extends State<HadithPage> {
+  List<Map<String, dynamic>> items = [];
+  bool loading = true, favoritesOnly = false;
+  String query = '';
+  String? error;
+  String tr(String ar, String en) => widget.arabic ? ar : en;
+  Set<String> get favorites => (widget.prefs.getStringList('hadith_favorites') ?? []).toSet();
+
+  @override
+  void initState() { super.initState(); loadHadith(); }
+
+  Future<void> loadHadith() async {
+    try {
+      final raw = await rootBundle.loadString('assets/data/hadith_selected.json');
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final parsed = decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      for (final item in parsed) {
+        for (final key in ['id','text','collection','book','reference','grade','gradeAttribution']) {
+          if ((item[key] as String?)?.isNotEmpty != true) {
+            throw FormatException('Missing hadith metadata: ' + key);
+          }
+        }
+      }
+      if (mounted) setState(() { items = parsed; loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); loading = false; });
+    }
+  }
+
+  Future<void> toggleFavorite(String id) async {
+    final next = favorites;
+    if (!next.add(id)) next.remove(id);
+    await widget.prefs.setStringList('hadith_favorites', next.toList()..sort());
+    if (mounted) setState(() {});
+  }
+
+  String normalize(String value) => value
+      .replaceAll(RegExp(r'[\u064B-\u065F\u0670\u06D6-\u06ED]'), '')
+      .replaceAll(RegExp('[أإآٱ]'), 'ا').replaceAll('ى', 'ي').toLowerCase().trim();
+
+  void showHadith(BuildContext context, Map<String, dynamic> item) {
+    final source = item['collection'].toString() + '، ' +
+        item['book'].toString() + '، حديث رقم ' + item['reference'].toString();
     showModalBottomSheet<void>(
-      context:context,
-      isScrollControlled:true,
-      showDragHandle:true,
-      builder:(ctx)=>SafeArea(child:Padding(
-        padding:const EdgeInsets.fromLTRB(22,8,22,28),
-        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Text(arabic?'نص الحديث ومصدره':'Hadith text and source',style:Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w900)),
-          const SizedBox(height:18),
-          SelectableText(item.$1,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:const TextStyle(fontSize:23,height:2)),
-          const SizedBox(height:18),
-          Text(item.$2,style:const TextStyle(fontWeight:FontWeight.w900)),
-          const SizedBox(height:6),
-          Text(item.$3,style:Theme.of(ctx).textTheme.bodyMedium),
-          const SizedBox(height:16),
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(tr('نص الحديث والتخريج', 'Hadith and reference'),
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
+          const SizedBox(height: 18),
+          SelectableText(item['text'].toString(), textDirection: TextDirection.rtl,
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 23, height: 2)),
+          const SizedBox(height: 16),
+          Text(tr('الراوي: ', 'Narrator: ') + item['narrator'].toString()),
+          const SizedBox(height: 8),
+          Text(source, style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(tr('الحكم: ', 'Grade: ') + item['grade'].toString()),
+          Text(tr('جهة العزو: ', 'Attribution: ') + item['gradeAttribution'].toString()),
+          const SizedBox(height: 8),
+          Text(item['sourceNote'].toString(), style: Theme.of(ctx).textTheme.bodySmall),
+          const SizedBox(height: 16),
           FilledButton.icon(
-            onPressed:()=>Clipboard.setData(ClipboardData(text:item.$1+'\\n'+item.$2+'\\n'+item.$3)),
-            icon:const Icon(Icons.copy),
-            label:Text(arabic?'نسخ الحديث والمصدر':'Copy hadith and source'),
+            onPressed: () => Clipboard.setData(ClipboardData(
+              text: item['text'].toString() + '\n' + source + '\n' +
+                  item['grade'].toString() + ' (' + item['gradeAttribution'].toString() + ')')),
+            icon: const Icon(Icons.copy),
+            label: Text(tr('نسخ الحديث والتخريج', 'Copy hadith and reference')),
           ),
         ]),
       )),
     );
   }
-  @override Widget build(BuildContext context){
-    final daily=items[DateTime.now().difference(DateTime(2020)).inDays%items.length];
-    return ListView(padding:const EdgeInsets.all(20),children:[
-      PageHeader(title:arabic?'الحديث اليومي':'Daily hadith',subtitle:arabic?'مختارات موثقة من صحيح البخاري':'Selected excerpts from Sahih al-Bukhari'),
-      Card(color:Theme.of(context).colorScheme.primaryContainer,child:Padding(padding:const EdgeInsets.all(22),child:Column(children:[
-        const Icon(Icons.menu_book_outlined,size:34),const SizedBox(height:16),
-        SelectableText(daily.$1,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:const TextStyle(fontSize:23,height:1.9)),
-        const SizedBox(height:12),Text(daily.$2),
-        const SizedBox(height:8),
-        FilledButton.icon(onPressed:()=>showHadith(context,daily),icon:const Icon(Icons.menu_book),label:Text(arabic?'عرض الحديث والمصدر داخل التطبيق':'View hadith and source in app')),
-      ]))),
-      const SizedBox(height:16),
-      for(final item in items)
-        Card(child:ListTile(
-          title:Text(item.$1,textDirection:TextDirection.rtl),
-          subtitle:Text(item.$2),
-          trailing:const Icon(Icons.info_outline),
-          onTap:()=>showHadith(context,item),
-        )),
-      const SizedBox(height:16),
-      Text(arabic?'هذه مختارات وليست مكتبة الأحاديث الكاملة. جميع التفاصيل والمصادر تُعرض داخل التطبيق.':'These are selected excerpts, not a complete hadith library. Details and references open inside the app.'),
+
+  @override
+  Widget build(BuildContext context) {
+    final q = normalize(query);
+    final visible = items.where((item) {
+      final text = normalize([item['text'], item['collection'], item['book'],
+        item['reference'], item['narrator'], item['category']].join(' '));
+      return (!favoritesOnly || favorites.contains(item['id'])) &&
+          (q.isEmpty || text.contains(q));
+    }).toList();
+    return Column(children: [
+      PageHeader(title: tr('مكتبة الحديث', 'Hadith library'),
+        subtitle: tr('مختارات موثقة مع التخريج وبيان الحكم', 'Referenced selections with grading attribution'),
+        trailing: IconButton(isSelected: favoritesOnly,
+          onPressed: () => setState(() => favoritesOnly = !favoritesOnly),
+          icon: const Icon(Icons.favorite_border), selectedIcon: const Icon(Icons.favorite))),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: TextField(
+        onChanged: (v) => setState(() => query = v),
+        decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
+          hintText: tr('ابحث في الحديث أو الراوي أو المصدر', 'Search text, narrator or source')))),
+      Expanded(child: loading ? const Center(child: CircularProgressIndicator())
+        : error != null ? Center(child: Text(tr('تعذر تحميل مكتبة الحديث', 'Could not load hadith library')))
+        : visible.isEmpty ? Center(child: Text(tr('لا توجد نتائج', 'No results')))
+        : ListView.separated(padding: const EdgeInsets.all(16), itemCount: visible.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            final item = visible[index], id = item['id'].toString();
+            return Card(child: Padding(padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Expanded(child: Text(item['collection'].toString(),
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w800))),
+                  IconButton(onPressed: () => toggleFavorite(id),
+                    icon: Icon(favorites.contains(id) ? Icons.favorite : Icons.favorite_border)),
+                ]),
+                SelectableText(item['text'].toString(), textDirection: TextDirection.rtl,
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, height: 1.9)),
+                const SizedBox(height: 8),
+                Text(item['book'].toString() + ' • ' + tr('حديث رقم ', 'Hadith ') + item['reference'].toString()),
+                Text(tr('الحكم: ', 'Grade: ') + item['grade'].toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+                Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(
+                  onPressed: () => showHadith(context, item),
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: Text(tr('التفاصيل والتخريج', 'Details and reference')))),
+              ])));
+          })),
+      Padding(padding: const EdgeInsets.all(10), child: Text(
+        tr('هذه مختارات محدودة وليست جامعاً شاملاً. نُسب الحكم إلى إدراج الحديث في صحيح البخاري، ولا يُدّعى تحقيق مستقل جديد.',
+           'Limited selections, not a complete corpus. Grading is attributed to inclusion in Sahih al-Bukhari; no new independent grading is claimed.'),
+        textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall)),
     ]);
   }
 }
