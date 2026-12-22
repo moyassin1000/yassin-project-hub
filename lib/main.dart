@@ -16,9 +16,10 @@ import 'features/home_adhan/data/noor_location.dart';
 import 'features/home_adhan/domain/prayer_schedule.dart';
 import 'features/home_adhan/presentation/location_panel.dart';
 import 'features/quran/presentation/quran_page.dart';
+import 'features/search/presentation/noor_search_page.dart';
 
 const noorBuild = String.fromEnvironment('NOOR_BUILD', defaultValue: 'local');
-const noorVersion = String.fromEnvironment('NOOR_VERSION', defaultValue: '0.3.1');
+const noorVersion = String.fromEnvironment('NOOR_VERSION', defaultValue: '0.3.2');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -166,6 +167,18 @@ class _HomePageState extends State<HomePage> {
           title: tr('نور', 'Noor'),
           subtitle: DateFormat(widget.arabic ? 'EEEE، d MMMM yyyy' : 'EEEE, d MMMM yyyy', widget.arabic ? 'ar' : 'en').format(now) + '\n' + tr('البناء ', 'Build ') + noorBuild,
           trailing: IconButton(onPressed: () => _showSettings(context), icon: const Icon(Icons.tune_rounded)),
+        )),
+        SliverToBoxAdapter(child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+          child: Card(child: ListTile(
+            leading: Icon(Icons.search_rounded, color: Theme.of(context).colorScheme.primary),
+            title: Text(tr('البحث في نور', 'Search Noor'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(tr('الآيات والأذكار والأحاديث • بدون إنترنت', 'Verses, adhkar and hadith • offline')),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => NoorSearchPage(prefs: widget.prefs, arabic: widget.arabic),
+            )),
+          )),
         )),
         SliverToBoxAdapter(child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
