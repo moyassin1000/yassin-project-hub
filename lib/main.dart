@@ -36,7 +36,7 @@ class _NoorAppState extends State<NoorApp> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      HomePage(prefs: widget.prefs, arabic: arabic, onOpen: (i) => setState(() => tab = i)),
+      HomePage(prefs: widget.prefs, arabic: arabic, onOpen: (i) => setState(() => tab = i), onPreferencesChanged: () => setState(() {})),
       QuranPage(prefs: widget.prefs, arabic: arabic),
       AdhkarPage(prefs: widget.prefs, arabic: arabic),
       QiblaPage(arabic: arabic),
@@ -96,10 +96,11 @@ class PageHeader extends StatelessWidget {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.prefs, required this.arabic, required this.onOpen});
+  const HomePage({super.key, required this.prefs, required this.arabic, required this.onOpen, required this.onPreferencesChanged});
   final SharedPreferences prefs;
   final bool arabic;
   final ValueChanged<int> onOpen;
+  final VoidCallback onPreferencesChanged;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -248,13 +249,13 @@ class _HomePageState extends State<HomePage> {
         SwitchListTile(
           title: Text(widget.arabic ? 'اللغة العربية' : 'Arabic language'),
           value: widget.prefs.getBool('arabic') ?? true,
-          onChanged: (v) async { await widget.prefs.setBool('arabic', v); if (context.mounted) Navigator.pop(context); if (mounted) setState(() {}); },
+          onChanged: (v) async { await widget.prefs.setBool('arabic', v); if (context.mounted) Navigator.pop(context); if (context.mounted) widget.onPreferencesChanged(); },
         ),
         ListTile(
           leading: const Icon(Icons.palette_outlined),
           title: Text(widget.arabic ? 'المظهر' : 'Appearance'),
           subtitle: Text(widget.prefs.getString('appearance') ?? 'system'),
-          onTap: () async { final v = await showModalBottomSheet<String>(context: context, builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: ['system','light','dark','paper'].map((e) => ListTile(title: Text(e), onTap: () => Navigator.pop(ctx,e))).toList())); if (v != null) await widget.prefs.setString('appearance',v); if (context.mounted) Navigator.pop(context); },
+          onTap: () async { final v = await showModalBottomSheet<String>(context: context, builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: ['system','light','dark','paper'].map((e) => ListTile(title: Text(e), onTap: () => Navigator.pop(ctx,e))).toList())); if (v != null) await widget.prefs.setString('appearance',v); if (context.mounted) { Navigator.pop(context); widget.onPreferencesChanged(); } },
         ),
       ]),
     ));
