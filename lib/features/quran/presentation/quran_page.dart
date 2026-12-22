@@ -70,7 +70,7 @@ class _QuranPageState extends State<QuranPage>{
           trailing:IconButton(tooltip:tr('المفضلة','Favorite'),icon:Icon(favorites.contains(number.toString())?Icons.favorite:Icons.favorite_border),onPressed:()=>toggleFavorite(number)),onTap:()=>open(number)));
         })),
       ],
-      TextButton(onPressed:()=>launchUrl(Uri.parse('https://tanzil.net'),mode:LaunchMode.externalApplication),child:const Text('Tanzil Project • CC BY 3.0')),
+      const Padding(padding:EdgeInsets.all(12),child:Text('نص المصحف: مشروع تنزيل • CC BY 3.0',textAlign:TextAlign.center,style:TextStyle(fontSize:11))),
     ]);
   }
 }
