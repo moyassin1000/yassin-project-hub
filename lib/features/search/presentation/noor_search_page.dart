@@ -139,7 +139,8 @@ class NoorContentIndex {
 }
 
 class NoorSearchPage extends StatefulWidget {
-  const NoorSearchPage({super.key, required this.prefs, required this.arabic});
+  const NoorSearchPage({super.key, required this.prefs, required this.arabic, this.loadIndex});
+  final Future<NoorContentIndex> Function()? loadIndex;
   final SharedPreferences prefs;
   final bool arabic;
   @override
@@ -164,7 +165,7 @@ class _NoorSearchPageState extends State<NoorSearchPage> {
   Future<void> load() async {
     setState(() { loading = true; failed = false; });
     try {
-      final value = await NoorContentIndex.load();
+      final value = await (widget.loadIndex ?? NoorContentIndex.load)();
       if (!mounted) return;
       setState(() {
         index = value;
