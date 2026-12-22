@@ -7,12 +7,15 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/theme/noor_theme.dart';
 import 'features/home_adhan/domain/qibla.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('ar');
+  await initializeDateFormatting('en');
   final prefs = await SharedPreferences.getInstance();
   runApp(NoorApp(prefs: prefs));
 }
