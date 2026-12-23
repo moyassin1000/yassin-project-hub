@@ -100,19 +100,34 @@ def configure_gradle():
         text = path.read_text(encoding="utf-8")
         text = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", text)
         if "isCoreLibraryDesugaringEnabled" not in text:
+            if "compileOptions {" not in text:
+                raise SystemExit("Cannot enable core library desugaring: compileOptions block is missing")
             text = text.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
-        if "coreLibraryDesugaring(" not in text:
-            text = text.replace("dependencies {", 'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+        dependency = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+        if not re.search(r"^\s*coreLibraryDesugaring\s*\(", text, re.MULTILINE):
+            # Append a standalone dependencies block. This also handles templates
+            # whose existing dependencies block is formatted differently.
+            text = text.rstrip() + "\n\ndependencies {\n    " + dependency + "\n}\n"
+        if not re.search(r"^\s*coreLibraryDesugaring\s*\(", text, re.MULTILINE):
+            raise SystemExit("Failed to add desugar_jdk_libs to Kotlin Gradle dependencies")
         path.write_text(text, encoding="utf-8")
     elif groovy.exists():
         path = groovy
         text = path.read_text(encoding="utf-8")
         text = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", text)
         if "coreLibraryDesugaringEnabled true" not in text:
+            if "compileOptions {" not in text:
+                raise SystemExit("Cannot enable core library desugaring: compileOptions block is missing")
             text = text.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
-        if "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs" not in text:
-            text = text.replace("dependencies {", "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'", 1)
+        dependency = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+        if not re.search(r"^\s*coreLibraryDesugaring\s+['\"]com\.android\.tools:desugar_jdk_libs:", text, re.MULTILINE):
+            text = text.rstrip() + "\n\ndependencies {\n    " + dependency + "\n}\n"
+        if not re.search(r"^\s*coreLibraryDesugaring\s+['\"]com\.android\.tools:desugar_jdk_libs:", text, re.MULTILINE):
+            raise SystemExit("Failed to add desugar_jdk_libs to Groovy Gradle dependencies")
         path.write_text(text, encoding="utf-8")
+    else:
+        raise SystemExit("No Android app Gradle file found (build.gradle.kts or build.gradle)")
+    print("Configured core library desugaring dependency in", path)
 
 def build_info():
     run = int(os.environ.get("RUN_NUMBER", "0"))
