@@ -89,6 +89,7 @@ class _QuranReaderState extends State<QuranReader>{
   int? playing;
   bool audioLoading=false, wholeSurah=false;
   int audioRequest=0, playlistIndex=0;
+  double? seekDraft;
   late StreamSubscription<PlayerState> playerSubscription;
   late StreamSubscription<int?> indexSubscription;
   late StreamSubscription<PlayerException> errorSubscription;
@@ -135,6 +136,14 @@ class _QuranReaderState extends State<QuranReader>{
     if(mounted){setState((){});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم حفظ موضع القراءة','Reading position saved'))));}
   }
   bool isCurrent(int request)=>mounted && request==audioRequest;
+  String formatDuration(Duration value) {
+    final seconds = math.max(0, value.inSeconds);
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds ~/ 60) % 60;
+    final remainder = seconds % 60;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return hours > 0 ? two(hours) + ':' + two(minutes) + ':' + two(remainder) : two(minutes) + ':' + two(remainder);
+  }
 
   Future<void> failAudio(int request)async{
     if(!isCurrent(request))return;
@@ -273,15 +282,56 @@ class _QuranReaderState extends State<QuranReader>{
         OutlinedButton.icon(onPressed:audioLoading?null:chooseRange,icon:const Icon(Icons.queue_music),label:Text(tr('اختيار آيات','Choose ayahs'))),
         IconButton(tooltip:tr('إيقاف أو إلغاء التحميل','Stop or cancel loading'),onPressed:audioActive?stopAudio:null,icon:const Icon(Icons.stop_circle_outlined)),
       ])))),
-      if(audioActive)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,6),child:Row(children:[
-        const Icon(Icons.graphic_eq,size:18),const SizedBox(width:6),
-        Expanded(child:Text(wholeSurah?tr('تلاوة السورة كاملة','Whole surah recitation'):
-          currentAyah==null?tr('تلاوة الآيات','Ayah recitation'):tr('الآية ','Ayah ')+currentAyah.toString(),
-          maxLines:1,overflow:TextOverflow.ellipsis)),
-        Text(audioLoading||player.processingState==ProcessingState.buffering||player.processingState==ProcessingState.loading
-          ?tr('جارٍ التحميل','Buffering'):player.playing?tr('قيد التشغيل','Playing'):tr('متوقف مؤقتاً','Paused'),
-          style:Theme.of(context).textTheme.bodySmall),
-      ])),
+      if(audioActive)Padding(
+        padding:const EdgeInsets.fromLTRB(16,0,16,8),
+        child:Card(child:Padding(
+          padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+          child:Column(children:[
+            Row(children:[
+              const Icon(Icons.graphic_eq,size:18),const SizedBox(width:6),
+              Expanded(child:Text(wholeSurah?tr('تلاوة السورة كاملة','Whole surah recitation'):
+                currentAyah==null?tr('تلاوة الآيات','Ayah recitation'):tr('الآية ','Ayah ')+currentAyah.toString(),
+                maxLines:1,overflow:TextOverflow.ellipsis)),
+              Text(audioLoading||player.processingState==ProcessingState.buffering||player.processingState==ProcessingState.loading
+                ?tr('جارٍ التحميل','Buffering'):player.playing?tr('قيد التشغيل','Playing'):tr('متوقف مؤقتاً','Paused'),
+                style:Theme.of(context).textTheme.bodySmall),
+            ]),
+            StreamBuilder<Duration?>(
+              stream:player.durationStream,
+              builder:(context,durationSnapshot){
+                final duration=durationSnapshot.data??player.duration??Duration.zero;
+                if(duration.inMilliseconds<=0)return const LinearProgressIndicator();
+                return StreamBuilder<Duration>(
+                  stream:player.positionStream,
+                  builder:(context,positionSnapshot){
+                    final position=positionSnapshot.data??player.position;
+                    final rawValue=seekDraft??position.inMilliseconds.toDouble();
+                    final value=rawValue.clamp(0,duration.inMilliseconds.toDouble());
+                    final remaining=duration-Duration(milliseconds:value.round());
+                    return Column(children:[
+                      Slider(
+                        min:0,
+                        max:duration.inMilliseconds.toDouble(),
+                        value:value,
+                        onChanged:(next)=>setState(()=>seekDraft=next),
+                        onChangeEnd:(next)async{
+                          setState(()=>seekDraft=null);
+                          await player.seek(Duration(milliseconds:next.round()));
+                        },
+                      ),
+                      Row(children:[
+                        Text(formatDuration(Duration(milliseconds:value.round())),style:Theme.of(context).textTheme.bodySmall),
+                        const Spacer(),
+                        Text(tr('متبقي ','Remaining ')+formatDuration(remaining),style:Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight:FontWeight.w700)),
+                      ]),
+                    ]);
+                  },
+                );
+              },
+            ),
+          ]),
+        )),
+      ),
       Expanded(child:ListView.builder(controller:scroll,padding:const EdgeInsets.fromLTRB(14,4,14,20),itemCount:last-first+1,itemBuilder:(ctx,i){
         final v=verses[first+i-1] as Map<String,dynamic>,n=v['numberInSurah'] as int;
         return Card(color:saved==n?colors.primaryContainer:Theme.of(context).cardTheme.color,margin:const EdgeInsets.only(bottom:10),child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
@@ -298,7 +348,6 @@ class _QuranReaderState extends State<QuranReader>{
         OutlinedButton(onPressed:first==1?null:()=>go(first-20),child:Text(tr('السابق','Previous'))),const Spacer(),
         FilledButton(onPressed:last==verses.length?complete:()=>go(last+1),child:Text(last==verses.length?tr('إتمام السورة','Complete'):tr('التالي','Next'))),
       ])),
-      const Padding(padding:EdgeInsets.all(4),child:Text('نص المصحف: مشروع تنزيل • التلاوة: AlQuran Cloud',style:TextStyle(fontSize:10))),
     ])));
   }
 }

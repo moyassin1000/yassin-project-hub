@@ -34,7 +34,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(MaterialApp(home: NoorSearchPage(prefs: prefs, arabic: false, loadIndex: () async => index)));
     await tester.pumpAndSettle();
-    expect(find.text('Discover Noor'), findsOneWidget);
+    expect(find.text('Discover Sakina'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '٢:٢٥٥');
     await tester.pumpAndSettle();
     expect(find.text('Results: 1'), findsOneWidget);

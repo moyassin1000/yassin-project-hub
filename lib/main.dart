@@ -165,14 +165,14 @@ class _HomePageState extends State<HomePage> {
       child: CustomScrollView(slivers: [
         SliverToBoxAdapter(child: PageHeader(
           title: tr('نور', 'Noor'),
-          subtitle: DateFormat(widget.arabic ? 'EEEE، d MMMM yyyy' : 'EEEE, d MMMM yyyy', widget.arabic ? 'ar' : 'en').format(now) + '\n' + tr('البناء ', 'Build ') + noorBuild,
+          subtitle: DateFormat(widget.arabic ? 'EEEE، d MMMM yyyy' : 'EEEE, d MMMM yyyy', widget.arabic ? 'ar' : 'en').format(now) + '\n' + tr('رفيقك اليومي للسكينة والعبادة', 'Your daily spiritual companion'),
           trailing: IconButton(onPressed: () => _showSettings(context), icon: const Icon(Icons.tune_rounded)),
         )),
         SliverToBoxAdapter(child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
           child: Card(child: ListTile(
             leading: Icon(Icons.search_rounded, color: Theme.of(context).colorScheme.primary),
-            title: Text(tr('البحث في نور', 'Search Noor'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            title: Text(tr('البحث في سكينة', 'Search Sakina'), style: const TextStyle(fontWeight: FontWeight.w800)),
             subtitle: Text(tr('الآيات والأذكار والأحاديث • بدون إنترنت', 'Verses, adhkar and hadith • offline')),
             trailing: const Icon(Icons.arrow_forward),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
