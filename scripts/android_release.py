@@ -178,8 +178,6 @@ def verify(apk, aapt):
     match = re.search(r"resource\s+(0x[0-9a-fA-F]+)\s+(?:[\w.]+:)?mipmap/sakina_launcher\b", resources)
     assert match, "Sakina launcher resource is missing from compiled APK"
     assert "drawable/sakina_launcher_foreground" in resources, "Adaptive foreground resource is missing"
-    for name in ADHAN_FILES:
-        assert "raw/" + name in resources, "Missing bundled adhan audio: " + name
     tree = dump("xmltree", "--file", "AndroidManifest.xml", str(apk))
     for attr in ("icon", "roundIcon"):
         assert any(re.search(rf"\b{attr}\(", line) and match.group(1).lower() in line.lower()
@@ -190,6 +188,27 @@ def verify(apk, aapt):
                       "assets/data/quran_uthmani.json", "THIRD_PARTY_NOTICES.md"):
             compiled = archive.read("assets/flutter_assets/" + asset)
             assert compiled == Path(asset).read_bytes(), f"Compiled asset differs: {asset}"
+
+        # Android raw resources are stored as files in the APK ZIP. Do not
+        # infer their presence from aapt2's human-readable resource dump:
+        # aapt2 versions differ in how (or whether) they print raw entries.
+        members = set(archive.namelist())
+        for name in ADHAN_FILES:
+            apk_path = "res/raw/" + name + ".mp3"
+            assert apk_path in members, "Missing bundled adhan audio in APK: " + apk_path
+            info = archive.getinfo(apk_path)
+            assert info.file_size >= 100_000, (
+                "Bundled adhan audio is unexpectedly small: " + apk_path
+            )
+            with archive.open(apk_path) as audio:
+                header = audio.read(3)
+            valid_mp3_header = (
+                header[:3] == b"ID3"
+                or (len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0)
+            )
+            assert valid_mp3_header, (
+                "Bundled adhan audio has an unexpected MP3 header: " + apk_path
+            )
     print(badging.splitlines()[0])
     print(f"Verified Sakina launcher label and both icon references: {label}")
     print("Verified four offline adhan audio resources and Quran, hadith, adhkar attribution files.")
