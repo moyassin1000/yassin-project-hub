@@ -25,3 +25,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Adhan audio recordings: four MP3 files are bundled from the
+[Kiwifu/adhan-mp3 collection](https://github.com/Kiwifu/adhan-mp3), pinned to
+commit `b9180a2bb769f74cff8e378ef2cc7aaf8db5cd5b`. The collection describes
+these recordings as free for Islamic apps, prayer-time software and personal
+use. Selected recordings: Mishary Alafasy, Ali Ibn Ahmad Mala (Al-Haram Al-Maki),
+Nasser Al-Qatami and Yasser Al-Dosari. Audio files are used without editing;
+credit and source are retained here.

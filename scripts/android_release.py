@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Apply original Noor branding after Flutter scaffold generation; verify the built APK."""
+"""Apply Sakina Android branding, splash resources, adhan sounds and APK verification."""
 import argparse
 import hashlib
 import os
 from pathlib import Path
 import re
 import subprocess
+import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -17,12 +19,17 @@ VERSION = "0.3.2"
 EMERALD = "#174A40"
 GOLD = "#E6BD72"
 IVORY = "#FFF8E6"
+ADHAN_COMMIT = "b9180a2bb769f74cff8e378ef2cc7aaf8db5cd5b"
+ADHAN_FILES = {
+    "adhan_mishary": "Mishary_Al_Afasy_-_HQ_(مشاري_العفاسي).mp3",
+    "adhan_haram": "Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_(علي_بن_أحمد_ملا_-_الحرم_المكي).mp3",
+    "adhan_nasser": "Nasser_Al_Qatami_-_HQ_(ناصر_القطامي).mp3",
+    "adhan_yasser": "Yasser_Al-Dosari_-_Saudi_Arabia_(ياسر_الدوسري_-_المملكة_العربية_السعودية).mp3",
+}
 
-# Original open-book and light motif, centred in the adaptive icon safe zone.
-PATHS = f'''    <path android:fillColor="{GOLD}" android:pathData="M54,23 L57,33 L67,36 L57,39 L54,49 L51,39 L41,36 L51,33 Z"/>
-    <path android:fillColor="{IVORY}" android:pathData="M28,45 C39,43 47,46 54,53 C61,46 69,43 80,45 L80,72 C69,70 61,73 54,80 C47,73 39,70 28,72 Z"/>
-    <path android:fillColor="{EMERALD}" android:pathData="M34,51 C41,51 47,54 51,58 L51,70 C45,67 40,66 34,66 Z M74,51 C67,51 61,54 57,58 L57,70 C63,67 68,66 74,66 Z"/>
-    <path android:fillColor="{GOLD}" android:pathData="M53,54 L55,54 L55,76 L53,76 Z"/>
+# Crescent and star motif, centred inside the adaptive icon safe zone.
+PATHS = f'''    <path android:fillColor="{GOLD}" android:pathData="M64,18 C44,18 28,34 28,54 C28,74 44,90 64,90 C49,80 42,68 42,54 C42,40 49,28 64,18 Z"/>
+    <path android:fillColor="{IVORY}" android:pathData="M77,25 L80,33 L88,36 L80,39 L77,47 L74,39 L66,36 L74,33 Z"/>
 '''
 
 def write_resource(relative, content):
@@ -38,6 +45,75 @@ def vector(background=False):
 {bg}{PATHS}</vector>
 '''
 
+def notification_vector():
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="{ANDROID}" android:width="24dp" android:height="24dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M64,18 C44,18 28,34 28,54 C28,74 44,90 64,90 C49,80 42,68 42,54 C42,40 49,28 64,18 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M77,25 L80,33 L88,36 L80,39 L77,47 L74,39 L66,36 L74,33 Z"/>
+</vector>
+'''
+
+def download_adhan_audio():
+    raw = RES / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    for resource, filename in ADHAN_FILES.items():
+        url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/" + ADHAN_COMMIT + "/" + urllib.parse.quote(filename, safe="")
+        request = urllib.request.Request(url, headers={"User-Agent": "Sakina-Android-build"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = response.read()
+        if len(data) < 100_000:
+            raise SystemExit("Adhan audio download looks incomplete: " + resource)
+        (raw / (resource + ".mp3")).write_bytes(data)
+        print("Bundled", resource, len(data), "bytes")
+
+def configure_splash_theme():
+    write_resource("drawable/sakina_splash_mark.xml", vector())
+    write_resource("drawable/sakina_launch_background.xml", f'''<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="{ANDROID}">
+    <item android:drawable="@color/sakina_launcher_background"/>
+    <item android:drawable="@drawable/sakina_splash_mark"
+        android:gravity="center" android:width="148dp" android:height="148dp"/>
+</layer-list>
+''')
+    styles = RES / "values/styles.xml"
+    if not styles.exists():
+        return
+    tree = ET.parse(styles)
+    root = tree.getroot()
+    for style in root.findall("style"):
+        name = style.get("name")
+        target = "@drawable/sakina_launch_background" if name == "LaunchTheme" else "@color/sakina_launcher_background" if name == "NormalTheme" else None
+        if target is None:
+            continue
+        item = next((x for x in style.findall("item") if x.get("name") == "android:windowBackground"), None)
+        if item is None:
+            item = ET.SubElement(style, "item", {"name": "android:windowBackground"})
+        item.text = target
+    tree.write(styles, encoding="utf-8", xml_declaration=True)
+
+def configure_gradle():
+    kotlin = Path("android/app/build.gradle.kts")
+    groovy = Path("android/app/build.gradle")
+    if kotlin.exists():
+        path = kotlin
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", text)
+        if "isCoreLibraryDesugaringEnabled" not in text:
+            text = text.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+        if "coreLibraryDesugaring(" not in text:
+            text = text.replace("dependencies {", 'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+        path.write_text(text, encoding="utf-8")
+    elif groovy.exists():
+        path = groovy
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", text)
+        if "coreLibraryDesugaringEnabled true" not in text:
+            text = text.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
+        if "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs" not in text:
+            text = text.replace("dependencies {", "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'", 1)
+        path.write_text(text, encoding="utf-8")
+
 def build_info():
     run = int(os.environ.get("RUN_NUMBER", "0"))
     attempt = int(os.environ.get("RUN_ATTEMPT", "1"))
@@ -47,7 +123,7 @@ def build_info():
     if code > 2100000000:
         raise SystemExit("Android versionCode exceeds the supported range")
     build = f"{run}.{attempt}"
-    return f"نور {build}", f"{VERSION}-build.{build}", code
+    return "Sakina", f"{VERSION}-build.{build}", code
 
 def prepare():
     label, version, code = build_info()
@@ -57,18 +133,22 @@ def prepare():
     if app is None:
         raise SystemExit("Android manifest has no application")
     app.set(f"{{{ANDROID}}}label", label)
-    app.set(f"{{{ANDROID}}}icon", "@mipmap/noor_launcher")
-    app.set(f"{{{ANDROID}}}roundIcon", "@mipmap/noor_launcher")
+    app.set(f"{{{ANDROID}}}icon", "@mipmap/sakina_launcher")
+    app.set(f"{{{ANDROID}}}roundIcon", "@mipmap/sakina_launcher")
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
-    write_resource("mipmap-anydpi/noor_launcher.xml", vector(background=True))
-    write_resource("drawable/noor_launcher_foreground.xml", vector())
-    write_resource("values/noor_branding.xml", f'<resources><color name="noor_launcher_background">{EMERALD}</color></resources>\n')
-    write_resource("mipmap-anydpi-v26/noor_launcher.xml", f'''<?xml version="1.0" encoding="utf-8"?>
+    write_resource("mipmap-anydpi/sakina_launcher.xml", vector(background=True))
+    write_resource("drawable/sakina_launcher_foreground.xml", vector())
+    write_resource("drawable/sakina_notification.xml", notification_vector())
+    write_resource("values/sakina_branding.xml", f'<resources><color name="sakina_launcher_background">{EMERALD}</color></resources>\n')
+    write_resource("mipmap-anydpi-v26/sakina_launcher.xml", f'''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="{ANDROID}">
-    <background android:drawable="@color/noor_launcher_background"/>
-    <foreground android:drawable="@drawable/noor_launcher_foreground"/>
+    <background android:drawable="@color/sakina_launcher_background"/>
+    <foreground android:drawable="@drawable/sakina_launcher_foreground"/>
 </adaptive-icon>
 ''')
+    configure_splash_theme()
+    configure_gradle()
+    download_adhan_audio()
     print(f"Configured {label}, version {version} ({code})")
 
 def verify(apk, aapt):
@@ -78,15 +158,17 @@ def verify(apk, aapt):
     badging = dump("badging", str(apk))
     assert f"versionCode='{code}'" in badging, "Incorrect Android versionCode"
     assert f"versionName='{version}'" in badging, "Incorrect Android versionName"
-    assert f"application-label:'{label}'" in badging, "Incorrect launcher label"
+    assert f"application-label:'{label}'" in badging, "Incorrect Android launcher label"
     resources = dump("resources", str(apk))
-    match = re.search(r"resource\s+(0x[0-9a-fA-F]+)\s+(?:[\w.]+:)?mipmap/noor_launcher\b", resources)
-    assert match, "Noor launcher resource is missing from compiled APK"
-    assert "drawable/noor_launcher_foreground" in resources, "Adaptive foreground resource is missing"
+    match = re.search(r"resource\s+(0x[0-9a-fA-F]+)\s+(?:[\w.]+:)?mipmap/sakina_launcher\b", resources)
+    assert match, "Sakina launcher resource is missing from compiled APK"
+    assert "drawable/sakina_launcher_foreground" in resources, "Adaptive foreground resource is missing"
+    for name in ADHAN_FILES:
+        assert "raw/" + name in resources, "Missing bundled adhan audio: " + name
     tree = dump("xmltree", "--file", "AndroidManifest.xml", str(apk))
     for attr in ("icon", "roundIcon"):
         assert any(re.search(rf"\b{attr}\(", line) and match.group(1).lower() in line.lower()
-                   for line in tree.splitlines()), f"Manifest {attr} does not point to Noor launcher"
+                   for line in tree.splitlines()), f"Manifest {attr} does not point to Sakina launcher"
     with zipfile.ZipFile(apk) as archive:
         assert archive.testzip() is None, "APK archive has corrupted members"
         for asset in ("assets/data/hadith_selected.json", "assets/data/adhkar_ar.json",
@@ -94,8 +176,8 @@ def verify(apk, aapt):
             compiled = archive.read("assets/flutter_assets/" + asset)
             assert compiled == Path(asset).read_bytes(), f"Compiled asset differs: {asset}"
     print(badging.splitlines()[0])
-    print(f"Verified launcher label and both icon references: {label}")
-    print("Verified exact bundled Quran, hadith, adhkar and attribution files.")
+    print(f"Verified Sakina launcher label and both icon references: {label}")
+    print("Verified four offline adhan audio resources and Quran, hadith, adhkar attribution files.")
     print("SHA-256:", hashlib.sha256(Path(apk).read_bytes()).hexdigest())
 
 def main():

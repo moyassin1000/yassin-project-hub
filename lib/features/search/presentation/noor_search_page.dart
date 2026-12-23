@@ -258,7 +258,7 @@ class _NoorSearchPageState extends State<NoorSearchPage> {
     final shown = visible.take(limit).toList();
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('البحث في نور', 'Search Noor'))),
+      appBar: AppBar(title: Text(tr('البحث في سكينة', 'Search Sakina'))),
       body: SafeArea(child: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
@@ -309,7 +309,7 @@ class _NoorSearchPageState extends State<NoorSearchPage> {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.search_rounded, size: 54, color: colors.primary),
                 const SizedBox(height: 15),
-                Text(tr('اكتشف محتوى نور', 'Discover Noor'), style: Theme.of(context).textTheme.titleLarge),
+                Text(tr('اكتشف محتوى سكينة', 'Discover Sakina'), style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
                 Text(tr('ابحث دون إنترنت في $count نصًا. اكتب حرفين على الأقل، أو أدخل رقم السورة والآية مثل 2:255.',
                   'Search $count texts offline. Enter at least two characters, or a surah and verse like 2:255.'),
