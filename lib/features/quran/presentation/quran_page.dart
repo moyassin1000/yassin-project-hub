@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../domain/quran_audio_plan.dart';
 
 class QuranPage extends StatefulWidget {
   const QuranPage({super.key,required this.prefs,required this.arabic});
@@ -85,53 +86,123 @@ class _QuranReaderState extends State<QuranReader>{
   late double font;
   final player=AudioPlayer();
   final scroll=ScrollController();
-  int? playing;bool audioLoading=false;
+  int? playing;
+  bool audioLoading=false, wholeSurah=false;
+  int audioRequest=0, playlistIndex=0;
+  late StreamSubscription<PlayerState> playerSubscription;
+  late StreamSubscription<int?> indexSubscription;
+  late StreamSubscription<PlayerException> errorSubscription;
+  bool get audioActive => playing != null || audioLoading;
+  int? get currentAyah => playing == null || wholeSurah ? null : playing! + playlistIndex;
   int get number=>widget.chapter['number'] as int;
   List<dynamic> get verses=>widget.chapter['ayahs'] as List<dynamic>;
   int get last=>math.min(first+19,verses.length);
   String tr(String a,String e)=>widget.arabic?a:e;
-  @override void initState(){super.initState();first=widget.initialAyah.clamp(1,verses.length).toInt();font=(widget.prefs.getDouble('quran_font')??27).clamp(20,40).toDouble();}
-  @override void dispose(){unawaited(player.dispose());scroll.dispose();super.dispose();}
+  @override void initState(){
+    super.initState();
+    first=widget.initialAyah.clamp(1,verses.length).toInt();
+    font=(widget.prefs.getDouble('quran_font')??27).clamp(20,40).toDouble();
+    playerSubscription=player.playerStateStream.listen((state){
+      if(!mounted || !audioActive)return;
+      if(!audioLoading && state.processingState==ProcessingState.completed){
+        audioRequest++;
+        setState((){playing=null;wholeSurah=false;playlistIndex=0;});
+      }else{
+        setState((){});
+      }
+    });
+    indexSubscription=player.currentIndexStream.listen((index){
+      if(mounted && audioActive && !wholeSurah && index!=null){
+        setState(()=>playlistIndex=index);
+      }
+    });
+    errorSubscription=player.errorStream.listen((error){
+      if(mounted && playing!=null && !audioLoading)unawaited(failAudio(audioRequest));
+    });
+  }
+  @override void dispose(){
+    audioRequest++;
+    unawaited(playerSubscription.cancel());
+    unawaited(indexSubscription.cancel());
+    unawaited(errorSubscription.cancel());
+    unawaited(player.dispose());
+    scroll.dispose();
+    super.dispose();
+  }
   void go(int index){setState(()=>first=index.clamp(1,verses.length).toInt());if(scroll.hasClients)scroll.jumpTo(0);}
   Future<void> bookmark(int verse)async{
     await widget.prefs.setInt('quran_surah',number);await widget.prefs.setInt('quran_ayah',verse);
     if(mounted){setState((){});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم حفظ موضع القراءة','Reading position saved'))));}
   }
+  bool isCurrent(int request)=>mounted && request==audioRequest;
+
+  Future<void> failAudio(int request)async{
+    if(!isCurrent(request))return;
+    audioRequest++;
+    setState((){playing=null;wholeSurah=false;audioLoading=false;playlistIndex=0;});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr(
+      'تعذر تشغيل التلاوة. تحقق من الإنترنت وحاول مرة أخرى.',
+      'Could not play recitation. Check your connection and retry.'))));
+    try{await player.stop().timeout(const Duration(seconds:3));}catch(_){}
+  }
+  void beginPlayback(int request){
+    unawaited(player.play().catchError((Object _){
+      return failAudio(request);
+    }));
+  }
+  Future<void> togglePlayback()async{
+    final request=audioRequest;
+    try{
+      if(player.playing){
+        await player.pause().timeout(const Duration(seconds:3));
+      }else{
+        beginPlayback(request);
+      }
+    }catch(_){await failAudio(request);}
+  }
+  Future<void> startPlan(QuranAudioPlan plan)async{
+    if(audioLoading)return;
+    final request=++audioRequest;
+    setState((){playing=null;wholeSurah=plan.wholeSurah;playlistIndex=0;audioLoading=true;});
+    try{
+      await player.stop().timeout(const Duration(seconds:3));
+      if(!isCurrent(request))return;
+      // Full-surah plan is a single CDN MP3, never a queue of hundreds of ayat.
+      if(plan.urls.length==1){
+        await player.setUrl(plan.urls.single).timeout(const Duration(seconds:15));
+      }else{
+        await player.setAudioSources(
+          plan.urls.map((url)=>AudioSource.uri(Uri.parse(url))).toList(),
+          initialIndex:0,preload:true,
+        ).timeout(const Duration(seconds:15));
+      }
+      if(!isCurrent(request))return;
+      setState((){playing=plan.firstAyah;playlistIndex=0;audioLoading=false;});
+      beginPlayback(request);
+    }catch(_){await failAudio(request);}
+  }
+  QuranAudioPlan plan(int start,int end,{bool continuous=false})=>QuranAudioPlan.create(
+    surah:number,globalOffset:widget.globalOffset,verseCount:verses.length,
+    start:start,end:end,continuousSurah:continuous,
+  );
   Future<void> audio(int verse)async{
     if(audioLoading)return;
-    if(playing==verse&&player.playing){await player.pause();if(mounted)setState((){});return;}
-    setState(()=>audioLoading=true);
-    try{
-      if(playing!=verse||player.processingState==ProcessingState.completed){
-        await player.stop();
-        await player.setUrl('https://cdn.islamic.network/quran/audio/128/ar.alafasy/'+(widget.globalOffset+verse).toString()+'.mp3').timeout(const Duration(seconds:20));
-      }
-      if(!mounted)return;
-      setState(()=>playing=verse);
-      unawaited(player.play().catchError((Object _){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تعذر تشغيل التلاوة','Audio playback failed'))));}));
-    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تعذر تحميل التلاوة. تحقق من الإنترنت.','Could not load recitation. Check your connection.'))));}
-    finally{if(mounted)setState(()=>audioLoading=false);}
+    if(currentAyah==verse){
+      await togglePlayback();
+    }else{
+      await startPlan(plan(verse,verse));
+    }
   }
-  Future<void> playRange(int start,int end)async{
-    if(audioLoading||start<1||end<start||end>verses.length)return;
-    setState(()=>audioLoading=true);
-    try{
-      await player.stop();
-      final sources=<AudioSource>[
-        for(var verse=start;verse<=end;verse)
-          AudioSource.uri(Uri.parse('https://cdn.islamic.network/quran/audio/128/ar.alafasy/'+(widget.globalOffset+verse).toString()+'.mp3')),
-      ];
-      await player.setAudioSources(sources,initialIndex:0,preload:true).timeout(const Duration(seconds:30));
-      if(!mounted)return;
-      setState(()=>playing=start);
-      unawaited(player.play().catchError((Object _){
-        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تعذر تشغيل التلاوة','Audio playback failed'))));
-      }));
-    }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تعذر تحميل التلاوة. تحقق من الإنترنت.','Could not load recitation. Check your connection.'))));
-    }finally{if(mounted)setState(()=>audioLoading=false);}
+  Future<void> playRange(int start,int end)=>startPlan(plan(start,end,
+    continuous:start==1&&end==verses.length));
+  Future<void> playWholeSurah()async{
+    if(audioLoading)return;
+    if(wholeSurah && playing!=null){
+      await togglePlayback();
+    }else{
+      await startPlan(plan(1,verses.length,continuous:true));
+    }
   }
-  Future<void> playWholeSurah()=>playRange(1,verses.length);
   Future<void> chooseRange()async{
     final startController=TextEditingController(text:first.toString());
     final endController=TextEditingController(text:verses.length.toString());
@@ -155,8 +226,9 @@ class _QuranReaderState extends State<QuranReader>{
     if(range!=null&&mounted)await playRange(range[0],range[1]);
   }
   Future<void> stopAudio()async{
-    await player.stop();
-    if(mounted)setState(()=>playing=null);
+    audioRequest++;
+    if(mounted)setState((){playing=null;wholeSurah=false;audioLoading=false;playlistIndex=0;});
+    try{await player.stop().timeout(const Duration(seconds:3));}catch(_){}
   }
   Future<void> jump()async{
     final controller=TextEditingController(text:first.toString());
@@ -191,20 +263,31 @@ class _QuranReaderState extends State<QuranReader>{
         Text(tr('حجم الخط','Text size')),Expanded(child:Slider(min:20,max:40,divisions:10,value:font,onChanged:(v)=>setState(()=>font=v),onChangeEnd:(v)=>widget.prefs.setDouble('quran_font',v))),Text(first.toString()+'–'+last.toString()+' / '+verses.length.toString()),
       ])),
       Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Card(child:Padding(padding:const EdgeInsets.symmetric(horizontal:8,vertical:6),child:Wrap(alignment:WrapAlignment.spaceAround,crossAxisAlignment:WrapCrossAlignment.center,spacing:6,runSpacing:4,children:[
-        FilledButton.icon(onPressed:audioLoading?null:playWholeSurah,icon:const Icon(Icons.play_circle_fill),label:Text(tr('السورة كاملة','Full surah'))),
+        Tooltip(message:tr('تشغيل السورة كاملة','Play the whole surah'),child:FilledButton.icon(
+          style:FilledButton.styleFrom(backgroundColor:const Color(0xFF147D43),foregroundColor:Colors.white),
+          onPressed:audioLoading?null:playWholeSurah,
+          icon:Icon(wholeSurah&&playing!=null&&player.playing?Icons.pause_circle_filled:Icons.play_circle_fill),
+          label:Text(audioLoading?tr('جارٍ التحميل','Loading'):
+            wholeSurah&&playing!=null?(player.playing?tr('إيقاف مؤقت','Pause'):tr('متابعة','Resume')):tr('تشغيل','Play')),
+        )),
         OutlinedButton.icon(onPressed:audioLoading?null:chooseRange,icon:const Icon(Icons.queue_music),label:Text(tr('اختيار آيات','Choose ayahs'))),
-        IconButton(tooltip:tr('إيقاف','Stop'),onPressed:player.playing?stopAudio:null,icon:const Icon(Icons.stop_circle_outlined)),
+        IconButton(tooltip:tr('إيقاف أو إلغاء التحميل','Stop or cancel loading'),onPressed:audioActive?stopAudio:null,icon:const Icon(Icons.stop_circle_outlined)),
       ])))),
-      if(playing!=null)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,6),child:StreamBuilder<int?>(stream:player.currentIndexStream,builder:(context,snapshot){
-        final current=(snapshot.data??0)+playing!;
-        return Row(children:[const Icon(Icons.graphic_eq,size:18),const SizedBox(width:6),Expanded(child:Text(tr('تشغيل من الآية ','Playing from ayah ')+current.toString(),maxLines:1,overflow:TextOverflow.ellipsis)),Text(player.playing?tr('قيد التشغيل','Playing'):tr('متوقف مؤقتاً','Paused'),style:Theme.of(context).textTheme.bodySmall)]);
-      })),
+      if(audioActive)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,6),child:Row(children:[
+        const Icon(Icons.graphic_eq,size:18),const SizedBox(width:6),
+        Expanded(child:Text(wholeSurah?tr('تلاوة السورة كاملة','Whole surah recitation'):
+          currentAyah==null?tr('تلاوة الآيات','Ayah recitation'):tr('الآية ','Ayah ')+currentAyah.toString(),
+          maxLines:1,overflow:TextOverflow.ellipsis)),
+        Text(audioLoading||player.processingState==ProcessingState.buffering||player.processingState==ProcessingState.loading
+          ?tr('جارٍ التحميل','Buffering'):player.playing?tr('قيد التشغيل','Playing'):tr('متوقف مؤقتاً','Paused'),
+          style:Theme.of(context).textTheme.bodySmall),
+      ])),
       Expanded(child:ListView.builder(controller:scroll,padding:const EdgeInsets.fromLTRB(14,4,14,20),itemCount:last-first+1,itemBuilder:(ctx,i){
         final v=verses[first+i-1] as Map<String,dynamic>,n=v['numberInSurah'] as int;
         return Card(color:saved==n?colors.primaryContainer:Theme.of(context).cardTheme.color,margin:const EdgeInsets.only(bottom:10),child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
           SelectableText(v['text'] as String,textDirection:TextDirection.rtl,textAlign:TextAlign.center,style:TextStyle(fontSize:font,height:2.05)),
           Row(children:[CircleAvatar(radius:15,backgroundColor:colors.secondaryContainer,child:Text(n.toString(),style:const TextStyle(fontSize:12))),const Spacer(),
-          StreamBuilder<PlayerState>(stream:player.playerStateStream,builder:(context,snapshot)=>IconButton(tooltip:tr('تلاوة العفاسي','Alafasy recitation'),onPressed:audioLoading?null:()=>audio(n),icon:Icon(playing==n&&(snapshot.data?.playing??false)&&snapshot.data?.processingState!=ProcessingState.completed?Icons.pause_circle_outline:Icons.play_circle_outline))),
+          IconButton(tooltip:tr('تلاوة العفاسي','Alafasy recitation'),onPressed:audioLoading?null:()=>audio(n),icon:Icon(currentAyah==n&&player.playing?Icons.pause_circle_outline:Icons.play_circle_outline)),
           IconButton(tooltip:tr('حفظ الموضع','Bookmark'),onPressed:()=>bookmark(n),icon:Icon(saved==n?Icons.bookmark:Icons.bookmark_outline)),
           IconButton(tooltip:tr('نسخ الآية','Copy ayah'),onPressed:()=>Clipboard.setData(ClipboardData(text:v['text'] as String)),icon:const Icon(Icons.copy_outlined)),
           ]),
