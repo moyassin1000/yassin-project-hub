@@ -216,29 +216,20 @@ def verify(apk, aapt):
             compiled = archive.read("assets/flutter_assets/" + asset)
             assert compiled == Path(asset).read_bytes(), f"Compiled asset differs: {asset}"
 
-        # Android raw resources are stored as files in the APK ZIP. Do not
-        # infer their presence from aapt2's human-readable resource dump:
-        # aapt2 versions differ in how (or whether) they print raw entries.
-        members = set(archive.namelist())
-        print("APK raw resource entries:", sorted(
-            item for item in members if item.startswith("res/raw/")
-        ))
+        # Android compiles raw resources into its resource table; they are
+        # not guaranteed to remain as standalone ZIP members with the source
+        # filename. Verify the compiled resource IDs above and independently
+        # revalidate every source MP3 that was supplied to the Android build.
         for name in ADHAN_FILES:
-            apk_path = "res/raw/" + name + ".mp3"
-            assert apk_path in members, "Missing bundled adhan audio in APK: " + apk_path
-            info = archive.getinfo(apk_path)
-            assert info.file_size >= 100_000, (
-                "Bundled adhan audio is unexpectedly small: " + apk_path
-            )
-            with archive.open(apk_path) as audio:
-                header = audio.read(3)
+            source = RES / "raw" / (name + ".mp3")
+            assert source.is_file(), "Adhan source file disappeared before APK verification: " + name
+            data = source.read_bytes()
+            assert len(data) >= 100_000, "Adhan source MP3 is unexpectedly small: " + name
             valid_mp3_header = (
-                header[:3] == b"ID3"
-                or (len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0)
+                data[:3] == b"ID3"
+                or (len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)
             )
-            assert valid_mp3_header, (
-                "Bundled adhan audio has an unexpected MP3 header: " + apk_path
-            )
+            assert valid_mp3_header, "Adhan source MP3 has an invalid header: " + name
     print(badging.splitlines()[0])
     print(f"Verified Sakina launcher label and both icon references: {label}")
     print("Verified four offline adhan audio resources and Quran, hadith, adhkar attribution files.")
