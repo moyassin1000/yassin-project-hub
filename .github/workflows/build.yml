@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Sakina Android APK
 on:
   push:
     branches: [main]
@@ -16,16 +16,27 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      stable_signing:
+        description: 'Sign with the protected owner release key (main only)'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: noor-apk-${{ github.ref }}
+  group: sakina-apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Reject owner signing outside main
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing && github.ref != 'refs/heads/main' }}
+        run: |
+          echo 'Owner signing is restricted to the reviewed main branch.'
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -42,20 +53,50 @@ jobs:
             flutter create --platforms=android --org com.yassin --project-name noor "$scaffold/noor"
             cp -a "$scaffold/noor/android/." android/
           fi
-      - name: Add runtime permissions
+      - name: Add runtime and scheduled-adhan permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import xml.etree.ElementTree as ET
           p = Path('android/app/src/main/AndroidManifest.xml')
-          s = p.read_text()
-          required = ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'INTERNET']
+          tree = ET.parse(p)
+          root = tree.getroot()
+          android = '{http://schemas.android.com/apk/res/android}'
+          required = [
+              'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'INTERNET',
+              'POST_NOTIFICATIONS', 'VIBRATE', 'RECEIVE_BOOT_COMPLETED',
+              'SCHEDULE_EXACT_ALARM'
+          ]
           for name in required:
               permission = 'android.permission.' + name
-              if permission not in s:
-                  end = s.index('>', s.index('<manifest')) + 1
-                  s = s[:end] + '\n  <uses-permission android:name="' + permission + '" />' + s[end:]
-          p.write_text(s)
+              if not any(node.get(android + 'name') == permission for node in root.findall('uses-permission')):
+                  root.insert(0, ET.Element('uses-permission', {android + 'name': permission}))
+          app = root.find('application')
+          if app is None:
+              raise SystemExit('Android manifest has no application')
+          receiver = 'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver'
+          if not any(node.get(android + 'name') == receiver for node in app.findall('receiver')):
+              ET.SubElement(app, 'receiver', {android + 'name': receiver, android + 'exported': 'false'})
+          boot = 'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver'
+          if not any(node.get(android + 'name') == boot for node in app.findall('receiver')):
+              node = ET.SubElement(app, 'receiver', {android + 'name': boot, android + 'exported': 'false'})
+              intent = ET.SubElement(node, 'intent-filter')
+              for action in [
+                  'android.intent.action.BOOT_COMPLETED',
+                  'android.intent.action.MY_PACKAGE_REPLACED',
+                  'android.intent.action.QUICKBOOT_POWERON',
+                  'com.htc.intent.action.QUICKBOOT_POWERON'
+              ]:
+                  ET.SubElement(intent, 'action', {android + 'name': action})
+          tree.write(p, encoding='utf-8', xml_declaration=True)
           PY
+      - name: Apply Sakina Android launcher and build identity
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python3 scripts/android_release.py prepare
+      - name: Test owner certificate verification
+        run: python3 -m unittest discover -s scripts -p test_sign_owner_release.py
       - name: Prepare and validate complete offline Quran
         run: python3 scripts/prepare_quran.py
       - run: flutter pub get
@@ -63,10 +104,75 @@ jobs:
         run: dart format lib test
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
-      - run: flutter build apk --release
+      - name: Build versioned Android release
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          version="0.3.2-build.${RUN_NUMBER}.${RUN_ATTEMPT}"
+          code=$((RUN_NUMBER * 100 + RUN_ATTEMPT))
+          flutter build apk --release --build-name="$version" --build-number="$code" \
+            --dart-define="NOOR_BUILD=${RUN_NUMBER}.${RUN_ATTEMPT}" --dart-define="NOOR_VERSION=$version"
+      - name: Verify compiled APK branding, version, signature and content
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          aapt="$(find "${ANDROID_HOME}/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          test -x "$aapt"
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          python3 scripts/android_release.py verify --apk "$apk" --aapt "$aapt"
+          "$(dirname "$aapt")/apksigner" verify --verbose --print-certs "$apk"
+      - name: Give APK a unique download name
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          output="build/app/outputs/flutter-apk/Sakina-Android-build-${RUN_NUMBER}-attempt-${RUN_ATTEMPT}.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "$output"
+          echo "APK_PATH=$output" >> "$GITHUB_ENV"
+          echo "APK_NAME=$(basename "$output")" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: noor-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Sakina-Android-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+  owner_release:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: noor-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Sakina-Android-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: owner-release/input
+      - name: Sign and validate against owner certificate
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          NOOR_KEYSTORE_B64: ${{ secrets.NOOR_KEYSTORE_B64 }}
+          NOOR_KEYSTORE_PASSWORD: ${{ secrets.NOOR_KEYSTORE_PASSWORD }}
+          NOOR_KEY_ALIAS: ${{ secrets.NOOR_KEY_ALIAS }}
+          NOOR_KEY_PASSWORD: ${{ secrets.NOOR_KEY_PASSWORD }}
+          NOOR_CERT_SHA256: ${{ secrets.NOOR_CERT_SHA256 }}
+        run: |
+          signer="$(find "${ANDROID_HOME}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$signer"
+          input="owner-release/input/Sakina-Android-build-${RUN_NUMBER}-attempt-${RUN_ATTEMPT}.apk"
+          output="owner-release/output/Sakina-Android-owner-signed-build-${RUN_NUMBER}-attempt-${RUN_ATTEMPT}.apk"
+          python3 scripts/sign_owner_release.py --apk "$input" --output "$output" --apksigner "$signer"
+          echo "OWNER_APK=$output" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sakina-Android-owner-signed-build-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: ${{ env.OWNER_APK }}
           if-no-files-found: error
           retention-days: 14

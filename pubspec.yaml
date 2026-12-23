@@ -1,9 +1,9 @@
 name: noor
-description: Noor - a refined bilingual Islamic companion.
+description: Sakina - a calm bilingual Islamic companion.
 publish_to: none
-version: 0.3.0+3
+version: 0.3.2+5
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: '>=3.10.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
@@ -15,6 +15,9 @@ dependencies:
   flutter_compass: ^0.8.1
   intl: ^0.20.3
   just_audio: ^0.10.5
+  flutter_local_notifications: ^21.0.0
+  flutter_timezone: ^5.1.1
+  timezone: ^0.11.2
   url_launcher: ^6.3.2
 dev_dependencies:
   flutter_test:
@@ -25,4 +28,5 @@ flutter:
   assets:
     - assets/data/adhkar_ar.json
     - assets/data/quran_uthmani.json
+    - assets/data/hadith_selected.json
     - THIRD_PARTY_NOTICES.md
