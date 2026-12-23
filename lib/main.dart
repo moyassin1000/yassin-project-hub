@@ -9,10 +9,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/theme/noor_theme.dart';
 import 'features/home_adhan/domain/qibla.dart';
 import 'features/home_adhan/data/noor_location.dart';
+import 'features/home_adhan/data/adhan_scheduler.dart';
 import 'features/home_adhan/domain/prayer_schedule.dart';
 import 'features/home_adhan/presentation/location_panel.dart';
 import 'features/quran/presentation/quran_page.dart';
@@ -39,8 +41,42 @@ class NoorApp extends StatefulWidget {
 class _NoorAppState extends State<NoorApp> {
   int tab = 0;
   late final NoorLocation location;
-  @override void initState() { super.initState(); location = NoorLocation(widget.prefs); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) location.refresh(requestPermission: !location.manual); }); }
-  @override void dispose() { location.dispose(); super.dispose(); }
+  String? _lastAdhanSyncKey;
+
+  void _syncAdhan() {
+    final coordinates = location.hasCoordinates
+        ? location.latitude!.toStringAsFixed(4) + ',' + location.longitude!.toStringAsFixed(4)
+        : 'no-location';
+    final settings = [
+      coordinates,
+      widget.prefs.getString('calculation_method') ?? 'egyptian',
+      (widget.prefs.getBool('hanafi') ?? false).toString(),
+      (widget.prefs.getBool('adhan_enabled') ?? false).toString(),
+      widget.prefs.getString('adhan_voice') ?? 'mishary',
+      for (final prayer in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'])
+        (widget.prefs.getBool('adhan_prayer_' + prayer) ?? true).toString(),
+    ];
+    final key = settings.join('|');
+    if (key == _lastAdhanSyncKey) return;
+    _lastAdhanSyncKey = key;
+    unawaited(AdhanScheduler.sync(prefs: widget.prefs, location: location));
+  }
+
+  @override void initState() {
+    super.initState();
+    location = NoorLocation(widget.prefs);
+    location.addListener(_syncAdhan);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await location.refresh(requestPermission: !location.manual);
+      if (mounted) _syncAdhan();
+    });
+  }
+  @override void dispose() {
+    location.removeListener(_syncAdhan);
+    location.dispose();
+    super.dispose();
+  }
   bool get arabic => widget.prefs.getBool('arabic') ?? true;
   String get appearance => widget.prefs.getString('appearance') ?? 'system';
   String tr(String ar, String en) => arabic ? ar : en;
@@ -56,7 +92,7 @@ class _NoorAppState extends State<NoorApp> {
     ];
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Noor | نور',
+      title: 'Sakina | سكينة',
       locale: Locale(arabic ? 'ar' : 'en'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
@@ -67,7 +103,7 @@ class _NoorAppState extends State<NoorApp> {
       theme: noorTheme(Brightness.light, paper: appearance == 'paper'),
       darkTheme: noorTheme(Brightness.dark),
       themeMode: appearance == 'dark' ? ThemeMode.dark : appearance == 'system' ? ThemeMode.system : ThemeMode.light,
-      home: Directionality(
+      home: SakinaSplashGate(child: Directionality(
         textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
         child: Scaffold(
           body: SafeArea(child: IndexedStack(index: tab, children: pages)),
@@ -83,9 +119,65 @@ class _NoorAppState extends State<NoorApp> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
+}
+
+class SakinaSplashGate extends StatefulWidget {
+  const SakinaSplashGate({super.key, required this.child});
+  final Widget child;
+  @override State<SakinaSplashGate> createState() => _SakinaSplashGateState();
+}
+
+class _SakinaSplashGateState extends State<SakinaSplashGate> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+  Timer? _timer;
+  bool _finished = false;
+  @override void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1350));
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _scale = Tween<double>(begin: .82, end: 1).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
+    _controller.forward();
+    _timer = Timer(const Duration(milliseconds: 2350), () { if (mounted) setState(() => _finished = true); });
+  }
+  @override void dispose() { _timer?.cancel(); _controller.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) {
+    if (_finished) return widget.child;
+    const gold = Color(0xFFE8C987), ivory = Color(0xFFFFF8E9);
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B2925),
+      body: Stack(fit: StackFit.expand, children: [
+        const DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(.05,-.2),radius:1.2,colors:[Color(0xFF24594D),Color(0xFF123B34),Color(0xFF071F1C)]))),
+        CustomPaint(painter: _SakinaPatternPainter()),
+        Positioned(top:-90,right:-75,child:Container(width:260,height:260,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.12)),gradient:RadialGradient(colors:[gold.withValues(alpha:.12),Colors.transparent])))),
+        Positioned(bottom:-115,left:-80,child:Container(width:300,height:300,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:ivory.withValues(alpha:.09)),gradient:RadialGradient(colors:[const Color(0xFF2C6959).withValues(alpha:.30),Colors.transparent])))),
+        Center(child:FadeTransition(opacity:_fade,child:ScaleTransition(scale:_scale,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Container(width:148,height:148,decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xFF17483E).withValues(alpha:.92),border:Border.all(color:gold.withValues(alpha:.75),width:1.4),boxShadow:[BoxShadow(color:gold.withValues(alpha:.16),blurRadius:42,spreadRadius:5),BoxShadow(color:Colors.black.withValues(alpha:.25),blurRadius:28,offset:const Offset(0,15))]),child:Stack(alignment:Alignment.center,children:[Container(width:122,height:122,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:ivory.withValues(alpha:.18)))),const Icon(Icons.nightlight_round,size:72,color:gold),const Positioned(top:28,right:34,child:Icon(Icons.auto_awesome,size:20,color:ivory))])),
+          const SizedBox(height:30),
+          const Text('SAKINA',style:TextStyle(color:ivory,fontSize:31,fontWeight:FontWeight.w800,letterSpacing:7)),
+          const SizedBox(height:8),
+          const Text('سَكِينَة',textDirection:TextDirection.rtl,style:TextStyle(color:gold,fontSize:25,fontWeight:FontWeight.w700)),
+          const SizedBox(height:18),
+          Text('YOUR DAILY SPIRITUAL COMPANION',textAlign:TextAlign.center,style:TextStyle(color:ivory.withValues(alpha:.76),fontSize:10,letterSpacing:2.1,fontWeight:FontWeight.w600)),
+          const SizedBox(height:8),
+          Text('السكينة تبدأ بذكر الله',textDirection:TextDirection.rtl,style:TextStyle(color:ivory.withValues(alpha:.68),fontSize:13)),
+        ])))),
+        Positioned(left:54,right:54,bottom:54,child:Column(children:[ClipRRect(borderRadius:BorderRadius.circular(20),child:LinearProgressIndicator(value:_fade.value,minHeight:2,backgroundColor:ivory.withValues(alpha:.12),valueColor:const AlwaysStoppedAnimation<Color>(gold))),const SizedBox(height:13),Text('A MOMENT OF PEACE',style:TextStyle(color:ivory.withValues(alpha:.45),fontSize:9,letterSpacing:2.2))])),
+      ]),
+    );
+  }
+}
+
+class _SakinaPatternPainter extends CustomPainter {
+  @override void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color=const Color(0x18E8C987)..style=PaintingStyle.stroke..strokeWidth=1;
+    for(double x=16;x<size.width;x+=54){for(double y=16;y<size.height;y+=54){canvas.drawCircle(Offset(x,y),8,paint);final p=Path()..moveTo(x,y-13)..lineTo(x+13,y)..lineTo(x,y+13)..lineTo(x-13,y)..close();canvas.drawPath(p,paint);}}
+  }
+  @override bool shouldRepaint(covariant _SakinaPatternPainter oldDelegate)=>false;
 }
 
 class PageHeader extends StatelessWidget {
@@ -164,7 +256,7 @@ class _HomePageState extends State<HomePage> {
       onRefresh: loadPrayerTimes,
       child: CustomScrollView(slivers: [
         SliverToBoxAdapter(child: PageHeader(
-          title: tr('نور', 'Noor'),
+          title: tr('سكينة', 'Sakina'),
           subtitle: DateFormat(widget.arabic ? 'EEEE، d MMMM yyyy' : 'EEEE, d MMMM yyyy', widget.arabic ? 'ar' : 'en').format(now) + '\n' + tr('رفيقك اليومي للسكينة والعبادة', 'Your daily spiritual companion'),
           trailing: IconButton(onPressed: () => _showSettings(context), icon: const Icon(Icons.tune_rounded)),
         )),
@@ -276,9 +368,20 @@ class _HomePageState extends State<HomePage> {
         ListTile(leading:const Icon(Icons.place),title:Text(tr('الموقع','Location')),subtitle:Text(locationLabel(widget.location,widget.arabic)),onTap:(){Navigator.pop(context);chooseLocation(this.context,widget.location,widget.arabic);}),
         ListTile(leading:const Icon(Icons.access_time),title:Text(tr('طريقة حساب الصلاة','Calculation method')),subtitle:Text(methodName(method)),onTap:()async{
           final value=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:ListView(shrinkWrap:true,children:[for(final m in ['egyptian','mwl','karachi','northAmerica','makkah'])ListTile(title:Text(methodName(m)),onTap:()=>Navigator.pop(ctx,m))])));
-          if(value!=null){await widget.prefs.setString('calculation_method',value);if(mounted)setState((){});}if(context.mounted)Navigator.pop(context);
+          if(value!=null){await widget.prefs.setString('calculation_method',value);if(mounted)setState((){});await AdhanScheduler.sync(prefs:widget.prefs,location:widget.location);}if(context.mounted)Navigator.pop(context);
         }),
-        SwitchListTile(title:Text(tr('حساب العصر الحنفي','Hanafi Asr')),value:hanafi,onChanged:(v)async{await widget.prefs.setBool('hanafi',v);if(mounted)setState((){});if(context.mounted)Navigator.pop(context);}),
+        SwitchListTile(title:Text(tr('حساب العصر الحنفي','Hanafi Asr')),value:hanafi,onChanged:(v)async{await widget.prefs.setBool('hanafi',v);if(mounted)setState((){});await AdhanScheduler.sync(prefs:widget.prefs,location:widget.location);if(context.mounted)Navigator.pop(context);}),
+        ListTile(
+          leading: const Icon(Icons.notifications_active_outlined),
+          title: Text(tr('إعدادات الأذان', 'Adhan settings')),
+          subtitle: Text(tr('اختيار المؤذن والتنبيهات لكل صلاة', 'Choose a voice and prayer alerts')),
+          onTap: () {
+            Navigator.pop(context);
+            Navigator.of(this.context).push(MaterialPageRoute<void>(
+              builder: (_) => AdhanSettingsPage(prefs: widget.prefs, location: widget.location, arabic: widget.arabic),
+            ));
+          },
+        ),
         ListTile(
           leading: const Icon(Icons.palette_outlined),
           title: Text(widget.arabic ? 'المظهر' : 'Appearance'),
@@ -336,7 +439,7 @@ class _AdhkarPageState extends State<AdhkarPage>{
   @override Widget build(BuildContext context){
     final q=normalize(query);final visible=all.where((e)=>(!favoritesOnly||favorites.contains(e.id))&&(category.isEmpty||e.category==category)&&(q.isEmpty||normalize(e.text).contains(q)||normalize(e.category).contains(q))).toList();
     return Column(children:[
-      PageHeader(title:tr('الأذكار والأدعية','Adhkar & Duas'),subtitle:tr('حصن المسلم – أبواب الأذكار اليومية','Hisn al-Muslim – daily remembrance'),trailing:IconButton(isSelected:favoritesOnly,onPressed:()=>setState(()=>favoritesOnly=!favoritesOnly),icon:const Icon(Icons.favorite_border),selectedIcon:const Icon(Icons.favorite))),
+      PageHeader(title:tr('الأذكار والأدعية','Adhkar & Duas'),subtitle:tr('حصن المسلم – أبواب الأذكار اليومية','Hisn al-Muslim – daily remembrance'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:tr('السبحة','Tasbih'),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TasbihPage(prefs:widget.prefs,arabic:widget.arabic))),icon:const Icon(Icons.brightness_7_outlined)),IconButton(isSelected:favoritesOnly,onPressed:()=>setState(()=>favoritesOnly=!favoritesOnly),icon:const Icon(Icons.favorite_border),selectedIcon:const Icon(Icons.favorite))])),
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث في جميع الأذكار والأبواب','Search all adhkar and categories')))),
       if(!loading)Padding(padding:const EdgeInsets.all(14),child:Row(children:[Expanded(child:OutlinedButton.icon(onPressed:()=>showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:ListView(children:[ListTile(title:Text(tr('كل الأبواب','All categories')),onTap:(){setState(()=>category='');Navigator.pop(ctx);}),for(final c in categories)ListTile(title:Text(c),selected:category==c,onTap:(){setState(()=>category=c);Navigator.pop(ctx);})]))),icon:const Icon(Icons.category_outlined),label:Text(category.isEmpty?tr('كل الأبواب','All categories'):category,maxLines:1,overflow:TextOverflow.ellipsis))),const SizedBox(width:8),Text(visible.length.toString())])),
       Expanded(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(tr('تعذر تحميل الأذكار','Could not load adhkar')),FilledButton(onPressed:_load,child:Text(tr('إعادة المحاولة','Retry')))])):visible.isEmpty?Center(child:Text(tr('لا توجد نتائج','No results'))):ListView.builder(padding:const EdgeInsets.all(14),itemCount:visible.length,itemBuilder:(c,i){
@@ -419,22 +522,184 @@ class _CompassPainter extends CustomPainter{
   @override bool shouldRepaint(covariant _CompassPainter oldDelegate)=>oldDelegate.color!=color;
 }
 
-class TasbihPage extends StatefulWidget{
-  const TasbihPage({super.key,required this.prefs,required this.arabic});
-  final SharedPreferences prefs;final bool arabic;
-  @override State<TasbihPage> createState()=>_TasbihPageState();
+class TasbihPage extends StatefulWidget {
+  const TasbihPage({super.key, required this.prefs, required this.arabic});
+  final SharedPreferences prefs;
+  final bool arabic;
+  @override State<TasbihPage> createState() => _TasbihPageState();
 }
-class _TasbihPageState extends State<TasbihPage>{
-  int get count=>widget.prefs.getInt('tasbih_count')??0;
-  int get target=>widget.prefs.getInt('tasbih_target')??33;
-  String tr(String a,String e)=>widget.arabic?a:e;
-  Future<void> save(int n)async{await widget.prefs.setInt('tasbih_count',n);if(mounted)setState((){});}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(tr('المسبحة الرقمية','Digital tasbih'))),body:SafeArea(child:ListView(padding:const EdgeInsets.all(24),children:[
-    Wrap(alignment:WrapAlignment.center,spacing:8,children:[for(final n in [33,99,100])ChoiceChip(label:Text(n.toString()),selected:n==target,onSelected:(_)async{await widget.prefs.setInt('tasbih_target',n);if(mounted)setState((){});})]),
-    const SizedBox(height:35),Center(child:SizedBox(width:210,height:210,child:Stack(alignment:Alignment.center,children:[SizedBox.expand(child:CircularProgressIndicator(value:math.min(count/target,1.0),strokeWidth:10)),Column(mainAxisSize:MainAxisSize.min,children:[Text(count.toString(),style:Theme.of(context).textTheme.displayLarge?.copyWith(fontWeight:FontWeight.bold)),Text('/ '+target.toString())])]))),
-    const SizedBox(height:36),FilledButton.icon(onPressed:(){HapticFeedback.selectionClick();save(count+1);},icon:const Icon(Icons.add),label:Text(tr('سبّح','Count'))),OutlinedButton.icon(onPressed:()=>save(0),icon:const Icon(Icons.refresh),label:Text(tr('تصفير العداد','Reset'))),
-  ])));
+class _TasbihPageState extends State<TasbihPage> {
+  int get count => widget.prefs.getInt('tasbih_count') ?? 0;
+  int get total => widget.prefs.getInt('tasbih_total') ?? 0;
+  int get target => widget.prefs.getInt('tasbih_target') ?? 33;
+  String get selectedDhikr => widget.prefs.getString('tasbih_dhikr') ?? 'سبحان الله';
+  static const dhikrOptions = ['سبحان الله', 'الحمد لله', 'الله أكبر', 'لا إله إلا الله', 'أستغفر الله', 'اللهم صل على محمد'];
+  String tr(String ar, String en) => widget.arabic ? ar : en;
+  Future<void> increment() async {
+    await widget.prefs.setInt('tasbih_count', count + 1);
+    await widget.prefs.setInt('tasbih_total', total + 1);
+    HapticFeedback.selectionClick();
+    if (mounted) setState(() {});
+  }
+  Future<void> reset() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(tr('إعادة العداد إلى الصفر؟', 'Reset this session?')),
+      content: Text(tr('سيتم تصفير عداد الجلسة الحالية مع الاحتفاظ بإجمالي التسبيحات.', 'The current session will reset; your lifetime total will be kept.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('إلغاء', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('إعادة', 'Reset'))),
+      ],
+    ));
+    if (confirmed == true) { await widget.prefs.setInt('tasbih_count', 0); if (mounted) setState(() {}); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr('المسبحة الرقمية', 'Digital tasbih'))),
+    body: SafeArea(child: ListView(padding: const EdgeInsets.all(24), children: [
+      Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+        for (final n in [33, 99, 100]) ChoiceChip(
+          label: Text(n.toString()), selected: n == target,
+          onSelected: (_) async { await widget.prefs.setInt('tasbih_target', n); if (mounted) setState(() {}); },
+        ),
+      ]),
+      const SizedBox(height: 18),
+      Card(child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: DropdownButtonFormField<String>(
+          value: selectedDhikr,
+          decoration: InputDecoration(labelText: tr('اختر الذكر', 'Choose dhikr')),
+          items: [for (final phrase in dhikrOptions) DropdownMenuItem(value: phrase, child: Text(phrase, textDirection: TextDirection.rtl))],
+          onChanged: (value) async {
+            if (value == null) return;
+            await widget.prefs.setString('tasbih_dhikr', value);
+            if (mounted) setState(() {});
+          },
+        ),
+      )),
+      const SizedBox(height: 35),
+      Center(child: SizedBox(width:210,height:210,child:Stack(alignment:Alignment.center,children:[
+        SizedBox.expand(child:CircularProgressIndicator(value:math.min(count/target,1.0),strokeWidth:10)),
+        Column(mainAxisSize:MainAxisSize.min,children:[
+          Text(count.toString(),style:Theme.of(context).textTheme.displayLarge?.copyWith(fontWeight:FontWeight.bold)),
+          Text('/ '+target.toString()),
+        ]),
+      ]))),
+      const SizedBox(height:18),
+      Center(child:Text(tr('إجمالي تسبيحاتك: ','Lifetime total: ')+total.toString(),style:Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight:FontWeight.w700))),
+      const SizedBox(height:30),
+      FilledButton.icon(onPressed:increment,icon:const Icon(Icons.add),label:Text(tr('سبّح','Count'))),
+      OutlinedButton.icon(onPressed:reset,icon:const Icon(Icons.refresh),label:Text(tr('تصفير الجلسة الحالية','Reset current session'))),
+    ])),
+  );
 }
+
+class AdhanSettingsPage extends StatefulWidget {
+  const AdhanSettingsPage({super.key, required this.prefs, required this.location, required this.arabic});
+  final SharedPreferences prefs;
+  final NoorLocation location;
+  final bool arabic;
+  @override State<AdhanSettingsPage> createState() => _AdhanSettingsPageState();
+}
+class _AdhanSettingsPageState extends State<AdhanSettingsPage> {
+  late String selectedVoice;
+  late bool enabled;
+  final AudioPlayer previewPlayer = AudioPlayer();
+  StreamSubscription<PlayerState>? previewSubscription;
+  String? previewing;
+  String tr(String ar, String en) => widget.arabic ? ar : en;
+  @override void initState() {
+    super.initState();
+    selectedVoice = widget.prefs.getString('adhan_voice') ?? 'mishary';
+    enabled = widget.prefs.getBool('adhan_enabled') ?? false;
+    previewSubscription = previewPlayer.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed && mounted) setState(() => previewing = null);
+    });
+  }
+  @override void dispose() { previewSubscription?.cancel(); previewPlayer.dispose(); super.dispose(); }
+  Future<bool> applySettings({bool askPermissions = false}) async {
+    final ok = await AdhanScheduler.sync(prefs: widget.prefs, location: widget.location, askPermissions: askPermissions);
+    if (!mounted) return ok;
+    if (!ok) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr(
+      'لم يتم تفعيل الأذان. تحقق من الموقع وأذونات الإشعارات والمنبهات الدقيقة.',
+      'Adhan could not be enabled. Check location, notification and exact-alarm permissions.',
+    ))));
+    return ok;
+  }
+  Future<void> setEnabled(bool value) async {
+    await widget.prefs.setBool('adhan_enabled', value);
+    if (mounted) setState(() => enabled = value);
+    final ok = await applySettings(askPermissions: value);
+    if (value && !ok) { await widget.prefs.setBool('adhan_enabled', false); if (mounted) setState(() => enabled = false); }
+  }
+  Future<void> chooseVoice(String value) async {
+    await widget.prefs.setString('adhan_voice', value);
+    if (mounted) setState(() => selectedVoice = value);
+    await applySettings();
+  }
+  Future<void> previewVoice(AdhanVoice voice) async {
+    if (previewing == voice.id) { await previewPlayer.stop(); if (mounted) setState(() => previewing = null); return; }
+    try {
+      await previewPlayer.stop();
+      await previewPlayer.setUrl(voice.audioUrl);
+      if (!mounted) return;
+      setState(() => previewing = voice.id);
+      unawaited(previewPlayer.play());
+    } catch (_) {
+      if (mounted) { setState(() => previewing = null); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تعذر تشغيل المعاينة. تحقق من الإنترنت.','Preview unavailable. Check your internet connection.')))); }
+    }
+  }
+  @override Widget build(BuildContext context) {
+    const prayers = [Prayer.fajr,Prayer.dhuhr,Prayer.asr,Prayer.maghrib,Prayer.isha];
+    return Scaffold(
+      appBar: AppBar(title:Text(tr('إعدادات الأذان','Adhan settings'))),
+      body: SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,28),children:[
+        Card(child:SwitchListTile(
+          secondary:const Icon(Icons.notifications_active_outlined),
+          title:Text(tr('تفعيل الأذان التلقائي','Automatic adhan')),
+          subtitle:Text(tr('تشغيل الصوت عند دخول وقت كل صلاة','Play the adhan when each prayer time begins')),
+          value:enabled,onChanged:setEnabled,
+        )),
+        if (!widget.location.hasCoordinates) Card(child:ListTile(
+          leading:const Icon(Icons.location_on_outlined),
+          title:Text(tr('حدد موقعك أولاً','Set your location first')),
+          subtitle:Text(tr('يُستخدم الموقع لحساب مواقيت الصلاة بدقة.','Your location is used to calculate prayer times.')),
+          trailing:const Icon(Icons.arrow_forward),
+          onTap:()=>chooseLocation(context,widget.location,widget.arabic),
+        )),
+        const SizedBox(height:12),
+        PageHeader(title:tr('اختر صوت المؤذن','Choose the muezzin'),subtitle:tr('أربعة أصوات مع إمكانية الاستماع قبل الاختيار','Four voices with a preview before selection')),
+        for (final voice in AdhanScheduler.voices) Card(
+          margin:const EdgeInsets.only(bottom:8),
+          child:ListTile(
+            leading:Radio<String>(value:voice.id,groupValue:selectedVoice,onChanged:(value){if(value!=null)chooseVoice(value);}),
+            title:Text(voice.nameAr,style:const TextStyle(fontWeight:FontWeight.w800)),
+            subtitle:Text(voice.nameEn+' • '+voice.origin),
+            trailing:IconButton(tooltip:tr('استمع للمعاينة','Preview adhan'),onPressed:()=>previewVoice(voice),icon:Icon(previewing==voice.id?Icons.stop_circle_outlined:Icons.play_circle_outline)),
+            onTap:()=>chooseVoice(voice.id),
+          ),
+        ),
+        const SizedBox(height:12),
+        PageHeader(title:tr('الصلاة التي تريد سماع أذانها','Choose prayer alerts'),subtitle:tr('يمكنك تشغيل الأذان أو إيقافه لكل صلاة بشكل مستقل','Enable or disable the adhan separately for each prayer')),
+        Card(child:Column(children:[
+          for (final prayer in prayers) SwitchListTile(
+            title:Text(AdhanScheduler.prayerName(prayer,widget.arabic)),
+            value:widget.prefs.getBool('adhan_prayer_'+AdhanScheduler.prayerKey(prayer))??true,
+            onChanged:(value)async{
+              await widget.prefs.setBool('adhan_prayer_'+AdhanScheduler.prayerKey(prayer),value);
+              if(mounted)setState((){});
+              await applySettings();
+            },
+          ),
+        ])),
+        const SizedBox(height:10),
+        Text(tr(
+          'تُحفظ ملفات الأذان داخل التطبيق لتعمل التنبيهات دون إنترنت بعد تثبيت النسخة. قد تحتاج بعض هواتف Android إلى السماح للتطبيق بالعمل في الخلفية.',
+          'Adhan audio is bundled with the app for offline alerts. Some Android devices may need background activity enabled.',
+        ),textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+      ])),
+    );
+  }
+}
+
 class HadithPage extends StatefulWidget {
   const HadithPage({super.key, required this.arabic, required this.prefs});
   final bool arabic;
