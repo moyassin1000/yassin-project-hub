@@ -306,7 +306,7 @@ class _QuranReaderState extends State<QuranReader>{
                   builder:(context,positionSnapshot){
                     final position=positionSnapshot.data??player.position;
                     final rawValue=seekDraft??position.inMilliseconds.toDouble();
-                    final value=rawValue.clamp(0,duration.inMilliseconds.toDouble());
+                    final value=rawValue.clamp(0,duration.inMilliseconds.toDouble()).toDouble();
                     final remaining=duration-Duration(milliseconds:value.round());
                     return Column(children:[
                       Slider(
