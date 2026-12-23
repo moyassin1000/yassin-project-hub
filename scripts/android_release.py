@@ -67,6 +67,15 @@ def download_adhan_audio():
         (raw / (resource + ".mp3")).write_bytes(data)
         print("Bundled", resource, len(data), "bytes")
 
+    # These sounds are looked up by string name from Dart. The Android
+    # resource shrinker cannot see those references, so retain them explicitly.
+    keep = """<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/adhan_mishary,@raw/adhan_haram,@raw/adhan_nasser,@raw/adhan_yasser" />
+"""
+    (raw / "keep.xml").write_text(keep, encoding="utf-8")
+    print("Added Android resource shrinker keep rules for all four adhan sounds")
+
 def configure_splash_theme():
     write_resource("drawable/sakina_splash_mark.xml", vector())
     write_resource("drawable/sakina_launch_background.xml", f'''<?xml version="1.0" encoding="utf-8"?>
@@ -175,6 +184,10 @@ def verify(apk, aapt):
     assert f"versionName='{version}'" in badging, "Incorrect Android versionName"
     assert f"application-label:'{label}'" in badging, "Incorrect Android launcher label"
     resources = dump("resources", str(apk))
+    for name in ADHAN_FILES:
+        assert "raw/" + name in resources, (
+            "Adhan raw resource is missing from APK resource table: " + name
+        )
     match = re.search(r"resource\s+(0x[0-9a-fA-F]+)\s+(?:[\w.]+:)?mipmap/sakina_launcher\b", resources)
     assert match, "Sakina launcher resource is missing from compiled APK"
     assert "drawable/sakina_launcher_foreground" in resources, "Adaptive foreground resource is missing"
