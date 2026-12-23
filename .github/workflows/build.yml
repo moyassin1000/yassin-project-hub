@@ -95,6 +95,12 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: python3 scripts/android_release.py prepare
+      - name: Verify downloaded adhan resources before Android packaging
+        run: |
+          for resource in adhan_mishary adhan_haram adhan_nasser adhan_yasser; do
+            test -s "android/app/src/main/res/raw/$resource.mp3"
+          done
+          ls -lh android/app/src/main/res/raw
       - name: Test owner certificate verification
         run: python3 -m unittest discover -s scripts -p test_sign_owner_release.py
       - name: Prepare and validate complete offline Quran

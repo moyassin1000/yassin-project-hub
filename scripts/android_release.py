@@ -101,6 +101,19 @@ def configure_splash_theme():
         item.text = target
     tree.write(styles, encoding="utf-8", xml_declaration=True)
 
+def disable_release_resource_shrinking(path):
+    text = path.read_text(encoding="utf-8")
+    marker = re.compile(r"(buildTypes\s*\{\s*release\s*\{)")
+    if path.suffix == ".kts":
+        directives = "\n        isMinifyEnabled = false\n        isShrinkResources = false"
+    else:
+        directives = "\n        minifyEnabled false\n        shrinkResources false"
+    if not marker.search(text):
+        raise SystemExit("Cannot locate Android release build type to disable resource shrinking")
+    text = marker.sub(lambda match: match.group(1) + directives, text, count=1)
+    path.write_text(text, encoding="utf-8")
+    print("Disabled release minification and resource shrinking in", path)
+
 def configure_gradle():
     kotlin = Path("android/app/build.gradle.kts")
     groovy = Path("android/app/build.gradle")
@@ -136,6 +149,7 @@ def configure_gradle():
         path.write_text(text, encoding="utf-8")
     else:
         raise SystemExit("No Android app Gradle file found (build.gradle.kts or build.gradle)")
+    disable_release_resource_shrinking(path)
     print("Configured core library desugaring dependency in", path)
 
 def build_info():
@@ -206,6 +220,9 @@ def verify(apk, aapt):
         # infer their presence from aapt2's human-readable resource dump:
         # aapt2 versions differ in how (or whether) they print raw entries.
         members = set(archive.namelist())
+        print("APK raw resource entries:", sorted(
+            item for item in members if item.startswith("res/raw/")
+        ))
         for name in ADHAN_FILES:
             apk_path = "res/raw/" + name + ".mp3"
             assert apk_path in members, "Missing bundled adhan audio in APK: " + apk_path
