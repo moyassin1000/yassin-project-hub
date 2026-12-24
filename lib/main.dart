@@ -212,6 +212,39 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   Timer? clock;
+  String? _prayerCacheKey;
+  Map<Prayer, DateTime>? _todayPrayerTimes;
+  Map<Prayer, DateTime>? _tomorrowPrayerTimes;
+
+  void _refreshPrayerCache(DateTime now) {
+    final loc = widget.location;
+    if (!loc.hasCoordinates) {
+      _prayerCacheKey = null;
+      _todayPrayerTimes = null;
+      _tomorrowPrayerTimes = null;
+      return;
+    }
+    final day = DateTime(now.year, now.month, now.day);
+    final key = [
+      day.year, day.month, day.day,
+      loc.latitude, loc.longitude, method, hanafi,
+    ].join('|');
+    if (key == _prayerCacheKey) return;
+    try {
+      _todayPrayerTimes = prayerSchedule(
+        loc.latitude!, loc.longitude!, day, method, hanafi,
+      );
+      _tomorrowPrayerTimes = prayerSchedule(
+        loc.latitude!, loc.longitude!, day.add(const Duration(days: 1)),
+        method, hanafi,
+      );
+      _prayerCacheKey = key;
+    } catch (_) {
+      _todayPrayerTimes = null;
+      _tomorrowPrayerTimes = null;
+      _prayerCacheKey = key;
+    }
+  }
   String tr(String ar, String en) => widget.arabic ? ar : en;
   String get method => widget.prefs.getString('calculation_method') ?? 'egyptian';
   bool get hanafi => widget.prefs.getBool('hanafi') ?? false;
@@ -242,14 +275,11 @@ class _HomePageState extends State<HomePage> {
     final loading=loc.loading;
     final locationMessage=locationIssue(loc,widget.arabic);
     final day=DateTime(now.year,now.month,now.day);
-    Map<Prayer,DateTime>? times;
-    MapEntry<Prayer,DateTime>? next;
-    if(loc.hasCoordinates) {
-      try {
-        times=prayerSchedule(loc.latitude!,loc.longitude!,day,method,hanafi);
-        next=nextPrayer(times,prayerSchedule(loc.latitude!,loc.longitude!,DateTime(now.year,now.month,now.day+1),method,hanafi),now);
-      } catch (_) { times=null; }
-    }
+    _refreshPrayerCache(now);
+    final times = _todayPrayerTimes;
+    final next = times == null || _tomorrowPrayerTimes == null
+        ? null
+        : nextPrayer(times, _tomorrowPrayerTimes!, now);
     final dayKey=DateFormat('yyyy-MM-dd').format(day);
     final prayed=widget.prefs.getStringList('prayed_$dayKey')??[];
     return RefreshIndicator(
