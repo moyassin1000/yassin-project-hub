@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -60,10 +62,19 @@ def download_adhan_audio():
     for resource, filename in ADHAN_FILES.items():
         url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/" + ADHAN_COMMIT + "/" + urllib.parse.quote(filename, safe="")
         request = urllib.request.Request(url, headers={"User-Agent": "Sakina-Android-build"})
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data = response.read()
-        if len(data) < 100_000:
-            raise SystemExit("Adhan audio download looks incomplete: " + resource)
+        for attempt in range(1, 7):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    data = response.read()
+                if len(data) < 100_000 or not (data.startswith(b"ID3") or (data[0] == 255 and data[1] & 224 == 224)):
+                    raise ValueError("Incomplete or invalid MP3")
+                break
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                if attempt == 6:
+                    raise SystemExit(f"Adhan download failed for {resource} after {attempt} attempts: {exc}") from exc
+                delay = min(30, 2 ** attempt)
+                print(f"Retrying {resource} in {delay}s: {exc}", flush=True)
+                time.sleep(delay)
         (raw / (resource + ".mp3")).write_bytes(data)
         print("Bundled", resource, len(data), "bytes")
 
