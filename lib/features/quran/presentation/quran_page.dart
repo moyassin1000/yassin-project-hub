@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../domain/quran_audio_plan.dart';
+import '../data/quran_dataset.dart';
 
 class QuranPage extends StatefulWidget {
   const QuranPage({super.key,required this.prefs,required this.arabic});
@@ -23,9 +25,9 @@ class _QuranPageState extends State<QuranPage>{
   Future<void> load()async{
     if(mounted)setState((){loading=true;failed=false;});
     try{
-      final data=jsonDecode(await rootBundle.loadString('assets/data/quran_uthmani.json')) as Map<String,dynamic>;
-      final list=data['surahs'] as List<dynamic>;
-      if(list.length!=114||list.fold<int>(0,(total,s)=>total+(s['ayahs'] as List).length)!=6236)throw const FormatException('Incomplete Quran');
+      final source = await rootBundle.loadString('assets/data/quran_uthmani.json');
+      final data = await compute(decodeQuranDataset, source);
+      final list = data['surahs'] as List<dynamic>;
       if(mounted)setState((){surahs=list;juzs=data['juzs'] as List<dynamic>;loading=false;});
     }catch(_){if(mounted)setState((){failed=true;loading=false;});}
   }
