@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../domain/quran_audio_plan.dart';
 import '../data/quran_dataset.dart';
+import '../domain/surah_search.dart';
 
 class QuranPage extends StatefulWidget {
   const QuranPage({super.key,required this.prefs,required this.arabic});
@@ -18,6 +19,7 @@ class _QuranPageState extends State<QuranPage>{
   List<dynamic> surahs=[],juzs=[];
   bool loading=true,failed=false,favoritesOnly=false;
   String query='';
+  Map<int, List<String>> searchNames = {};
   String tr(String a,String e)=>widget.arabic?a:e;
   List<String> get favorites=>widget.prefs.getStringList('quran_favorites')??[];
   List<String> get completed=>widget.prefs.getStringList('quran_completed')??[];
@@ -28,7 +30,8 @@ class _QuranPageState extends State<QuranPage>{
       final source = await rootBundle.loadString('assets/data/quran_uthmani.json');
       final data = await compute(decodeQuranDataset, source);
       final list = data['surahs'] as List<dynamic>;
-      if(mounted)setState((){surahs=list;juzs=data['juzs'] as List<dynamic>;loading=false;});
+      final names = <int, List<String>>{for (final s in list) s['number'] as int: [normalizeSurahSearch(s['name'].toString()), normalizeSurahSearch(s['englishName'].toString())]};
+      if(mounted)setState((){surahs=list;juzs=data['juzs'] as List<dynamic>;searchNames=names;loading=false;});
     }catch(_){if(mounted)setState((){failed=true;loading=false;});}
   }
   Future<void> open(int number,{int ayah=1})async{
@@ -43,13 +46,19 @@ class _QuranPageState extends State<QuranPage>{
     if(!ids.add(key))ids.remove(key);
     await widget.prefs.setStringList('quran_favorites',ids.toList());if(mounted)setState((){});
   }
-  String norm(String input)=>input.toLowerCase().replaceAll(RegExp(r'[\u064B-\u065F\u0670\u06D6-\u06ED]'),'').replaceAll(RegExp('[أإآٱ]'),'ا').replaceAll('ى','ي').trim();
   @override Widget build(BuildContext context){
     final colors=Theme.of(context).colorScheme;
     final marked=widget.prefs.getInt('quran_surah')??1;
     final ayah=widget.prefs.getInt('quran_ayah')??1;
-    final progress=surahs.where((s)=>completed.contains(s['number'].toString())).fold<int>(0,(n,s)=>n+(s['numberOfAyahs'] as int))/6236;
-    final list=surahs.where((s){final q=norm(query);return(!favoritesOnly||favorites.contains(s['number'].toString()))&&(q.isEmpty||norm(s['name'].toString()).contains(q)||norm(s['englishName'].toString()).contains(q)||s['number'].toString()==q);}).toList();
+    final favoriteIds = favorites.toSet();
+    final completedIds = completed.toSet();
+    final q = normalizeSurahSearch(query);
+    final progress=surahs.where((s)=>completedIds.contains(s['number'].toString())).fold<int>(0,(n,s)=>n+(s['numberOfAyahs'] as int))/6236;
+    final list=surahs.where((s){
+      final number = s['number'] as int;
+      return (!favoritesOnly || favoriteIds.contains(number.toString())) &&
+        (q.isEmpty || number.toString() == q || (searchNames[number]?.any((name)=>name.contains(q)) ?? false));
+    }).toList();
     return Column(children:[
       Padding(padding:const EdgeInsets.fromLTRB(22,20,22,8),child:Row(children:[
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(tr('المصحف الشريف','Holy Quran'),style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w900)),Text(tr('١١٤ سورة • قراءة دون إنترنت','114 surahs • Offline reading'),style:Theme.of(context).textTheme.bodyMedium)])),
@@ -70,7 +79,7 @@ class _QuranPageState extends State<QuranPage>{
         Expanded(child:list.isEmpty?Center(child:Text(tr('لا توجد نتائج','No results'))):ListView.separated(padding:const EdgeInsets.all(16),itemCount:list.length,separatorBuilder:(_,__)=>const SizedBox(height:7),itemBuilder:(ctx,i){
           final s=list[i],number=s['number'] as int;
           return Card(child:ListTile(leading:CircleAvatar(backgroundColor:colors.secondaryContainer,child:Text(number.toString())),title:Text(s['name'].toString(),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:19)),subtitle:Text(s['englishName'].toString()+' • '+s['numberOfAyahs'].toString()+' '+tr('آية','verses')),
-          trailing:IconButton(tooltip:tr('المفضلة','Favorite'),icon:Icon(favorites.contains(number.toString())?Icons.favorite:Icons.favorite_border),onPressed:()=>toggleFavorite(number)),onTap:()=>open(number)));
+          trailing:IconButton(tooltip:tr('المفضلة','Favorite'),icon:Icon(favoriteIds.contains(number.toString())?Icons.favorite:Icons.favorite_border),onPressed:()=>toggleFavorite(number)),onTap:()=>open(number)));
         })),
       ],
       const Padding(padding:EdgeInsets.all(12),child:Text('نص المصحف: مشروع تنزيل • CC BY 3.0',textAlign:TextAlign.center,style:TextStyle(fontSize:11))),
